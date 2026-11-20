@@ -76,10 +76,11 @@ of their own.
 | `github.whoami` | `github_whoami` | The signed-in user and their organizations |
 | `github.repo` | `github_repo` | Default branch, visibility, language, topics, open issues, last push |
 | `github.branches` | `github_branches` | Branches with their last commit and protection |
-| `github.pulls` | `github_pulls` | Pull requests: open, closed or all; by author or base |
+| `github.pulls` | `github_pulls` | Pull requests, most recently updated first (up to 200): open, closed or all; by author, base or head branch. Each has its head commit and the start of its description |
 | `github.pull` | `github_pull` | One pull request with its description, mergeability, size and comment counts |
 | `github.pull_files` | `github_pull_files` | Files a pull request changes (patches on request) |
 | `github.pull_reviews` | `github_pull_reviews` | Reviews and line comments |
+| `github.pull_diff` | `github_pull_diff` | A pull request's unified diff, cut at 190,000 characters and marked as truncated |
 | `github.checks` | `github_checks` | Check runs and the combined status of a ref |
 | `github.workflow_runs` | `github_workflow_runs` | Actions runs, filtered by branch or status |
 | `github.run_jobs` | `github_run_jobs` | A run's jobs and their failed steps |
@@ -108,7 +109,8 @@ Features built on GitHub can read these tables directly. The models are in `Sche
 with a schema version; a feature compiles that file and opens `github.store` read-only when the
 version GitHub publishes in its exports (`database`) is the one it was built with, and reads
 through the readers otherwise. Change a model, bump `GitHubSchema.version`. Pull Requests uses it
-for the branch's Actions runs in its sheet.
+for the branch's Actions runs in its sheet, and reads everything else through GitHub's fetchers
+and readers (open pull requests, reviews, diffs) instead of calling GitHub itself.
 
 Nothing here writes to GitHub, and no tool needs approval.
 

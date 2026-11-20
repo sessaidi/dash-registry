@@ -29,7 +29,8 @@ Settings › Pull Requests:
     excluded and never checked.
   - **Add a repository** (`owner/name`) watches extra repositories that the integration
     doesn't list. Each extra one can be removed.
-  - **Check every N min**: 1 to 30. Default: 2.
+  - **Check every N min**: how often the GitHub integration is asked to fetch them, 1 to 30.
+    Default: 2.
 - **What to follow** (all on by default). PRs outside these choices aren't kept.
   - PRs waiting for my review
   - My PRs
@@ -51,8 +52,13 @@ Settings › Pull Requests:
 
 ## What it stores
 
-PRs and reviews are kept in Dash's local SwiftData database. PRs are fetched from GitHub on
-every poll, using ETags so unchanged repositories cost nothing.
+PRs and reviews are kept in Dash's local SwiftData database. Pull Requests sends GitHub no read
+of its own: on every check it asks the GitHub integration to fetch each watched repository's
+open pull requests (`github.pulls`), then brings its PRs in line with what GitHub stored. GitHub
+does the fetching, with its token, ETags (an unchanged repository costs nothing), retries and
+rate-limit pauses. Feedback on your PRs comes the same way (`github.pull_reviews`), and so do a
+review's diff and the PR's whole description (`github.pull_diff`, `github.pull`). This needs
+GitHub 1.13.0 or later.
 
 - `PullRequest`: one open PR. It holds the repository, number, title, author, body, URL, head
   SHA and branches, draft flag, dates, and whether your review is requested or the PR is yours.
@@ -64,8 +70,10 @@ every poll, using ETags so unchanged repositories cost nothing.
   was posted to GitHub.
 
 PRs that are merged or closed, fall outside "what to follow", or belong to repositories you
-stop watching are deleted from the database. Reviews interrupted by a quit are queued again at
-the next launch. Diffs over 600,000 characters are reviewed partially, and the review says so.
+stop watching are deleted from the database. GitHub's list stops at 200 pull requests: when a
+repository has that many open, or the list was cut to fit, PRs missing from it are kept rather
+than taken for closed. Reviews interrupted by a quit are queued again at the next launch. Diffs
+GitHub cut (over 190,000 characters) are reviewed partially, and the review says so.
 
 ## Widgets
 
@@ -101,26 +109,24 @@ Settings › GitHub asks for it).
 
 ## Fetch, then read
 
-Dashii and agents never call GitHub. Open PRs come from the background sync above. A PR's details
-and diff are fetched on request: when Dashii's reader says they're missing or stale, it asks
-for them with `data_fetch`, then reads them again. Each fetcher calls GitHub and stores a
-sanitized answer (at most 200 KB) in Dash's database, then returns a receipt: `{stored, unchanged,
-keys, synced_at, read_with}`. Each reader returns the stored answer with `synced_at`, `stale`
-(after 10 minutes) and `refresh` (the `data_fetch` call that refreshes it). If nothing is stored
-yet, it returns `{"fetched": false, "hint", "refresh"}`.
+Dashii and agents never call GitHub. Open PRs come from the checks above. A PR's details and
+diff are GitHub's fetchers: when a reader says they're missing or stale, Dashii asks for them
+with `data_fetch`, then reads them again. Each reader returns the stored answer with
+`synced_at`, `stale` and `refresh` (the `data_fetch` call that refreshes it), or
+`{"fetched": false, "hint", "refresh"}` when nothing is stored yet.
 
-| Fetcher (`data_fetch`) | Reader (Dashii tool) | What |
+| Reader (Dashii tool) | Fetcher (`data_fetch`) | What |
 |---|---|---|
-| `github.pr` (repo, number) | `github_get_pr` | Description, state, branches, changed files, human reviews, the last 20 comments. The reader adds the latest Dashii review with its findings, from Dash. |
-| `github.pr_diff` (repo, number) | `github_get_diff` | The unified diff. Diffs over 190,000 characters are cut and marked as truncated. |
-| `github.branch_pulls` (repo, branch) | `github_branch_pulls` | A branch's pull requests, open, closed or merged. The Agents plugin asks for it to tell whether a worktree's PR was merged; the receipt also lists them in `pulls`. |
+| `github_get_pr` (repo, number) | `github.pull` (GitHub) | GitHub's `github_pull` answer: description, state, branches, mergeability, size. It adds the latest Dashii review with its findings, from Dash. Files and human reviews are GitHub's `github_pull_files` and `github_pull_reviews`. |
+| `github_get_diff` (repo, number) | `github.pull_diff` (GitHub) | The unified diff. Diffs over 190,000 characters are cut and marked as truncated. |
+| `github_branch_pulls` (repo, branch) | `github.branch_pulls` (this plugin) | A branch's pull requests, open, closed or merged, which GitHub fetches (`github.pulls` by head branch). The Agents plugin asks for it to tell whether a worktree's PR was merged; the receipt also lists them in `pulls`. |
 
 ## Claude tools
 
 | Tool | What it does | Needs approval |
 |---|---|---|
 | `github_list_prs` | Lists the stored open PRs with their latest Claude review status, verdict and risk, and the last sync time (`synced_at`). Optional repository filter, and `review_requested`, `mine` or `all`. | No |
-| `github_get_pr`, `github_get_diff`, `github_branch_pulls` | Readers of the fetchers above. | No |
+| `github_get_pr`, `github_get_diff`, `github_branch_pulls` | Readers of what was fetched (above). | No |
 | `github_rerun_review` | Queues a fresh Claude review of a watched PR's current head commit. | No |
 | `pull_request_save_review` | Saves a review Dashii did with you in the chat on the PR, in Dash only: verdict, risk, summary, findings. It shows in the PR's sheet next to the automatic reviews. Nothing is posted to GitHub. | No |
 | `github_create_pr` | Opens a PR from a branch that is already pushed. Draft by default; the base defaults to the repository's default branch. Writes to GitHub as you, so Dash never gives it to Dashii or agents. | Yes |
