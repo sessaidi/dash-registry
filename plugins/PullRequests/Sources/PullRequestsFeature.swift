@@ -45,7 +45,6 @@ final class PullRequestsFeature: DashExtension {
     @ObservationIgnored private(set) weak var host: (any ExtensionContext)?
     @ObservationIgnored private var poller: Task<Void, Never>?
     @ObservationIgnored private var reviewer: Task<Void, Never>?
-    @ObservationIgnored private var etags: [String: String] = [:]
     /// The clock, for freshness (tests move it).
     @ObservationIgnored var now: () -> Date = { .now }
     private let defaults: UserDefaults
@@ -105,10 +104,11 @@ final class PullRequestsFeature: DashExtension {
         if pr.reviewRequested && reviewRequestedPRs { return true }
         return pr.isMine ? reviewMyPRs : (!pr.reviewRequested && reviewOtherPRs)
     }
-    /// The integration's login; an empty export (token not verified yet) falls back to `/user`.
+    /// The integration's login; an empty export (token not verified yet) falls back to what GitHub fetched (`github.whoami`).
     var viewer: String { github?.exports["login"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? fetchedViewer }
     @ObservationIgnored private var fetchedViewer = ""
 
+    /// For what the user sends GitHub (merge, comments, a new PR); reads go through GitHub's fetchers.
     var client: GitHubClient {
         get throws {
             guard let github else { throw ToolError("The GitHub integration is not installed.") }
@@ -139,20 +139,22 @@ final class PullRequestsFeature: DashExtension {
 
     // MARK: Sync
 
+    /// Asks GitHub to fetch each watched repository's open PRs (`github.pulls`), then brings the
+    /// PRs kept here in line with what it stored.
     func sync() async {
-        guard let host, !isSyncing, let client = try? client else { return }
+        guard let host, !isSyncing, github?.connection != nil else { return }
         isSyncing = true
         defer { isSyncing = false }
         do {
-            if viewer.isEmpty { fetchedViewer = try await client.viewer() }
+            if viewer.isEmpty { fetchedViewer = try await fromGitHub("whoami", [:])["login"]?.string ?? "" }
             let viewer = self.viewer
             for repo in repos {
-                let response = try await client.openPulls(repo, etag: etags[repo])
-                // Read after the network call: a plugin installed meanwhile may have replaced the store.
+                let list = try await fromGitHub("pulls", ["repo": .string(repo)])
+                // Read after the fetch: a plugin installed meanwhile may have replaced the store.
                 let context = host.context
-                if response.notModified { continue }
-                etags[repo] = response.etag
-                let items = response.json.array ?? []
+                let items = list.array ?? list["items"]?.array ?? []
+                // A list cut under the cap or at GitHub's page limit may miss open PRs: none is closed then.
+                let complete = list["truncated"] != true && items.count < Self.githubListLimit
                 let existing = Dictionary(
                     ((try? context.fetch(FetchDescriptor<PullRequest>(predicate: #Predicate { $0.repo == repo }))) ?? []).map { ($0.uid, $0) },
                     uniquingKeysWith: { first, _ in first })
@@ -172,7 +174,7 @@ final class PullRequestsFeature: DashExtension {
                     }
                     if isNew { context.insert(pr) }
                     if followFeedback, pr.isMine, isNew || pr.updatedAt != updatedBefore || !pr.feedbackChecked {
-                        try? await refreshFeedback(pr, client: client, viewer: viewer)
+                        try? await refreshFeedback(pr, viewer: viewer)
                     }
                     if isNew {
                         host.emit("pr.opened", from: self, title: "New PR \(pr.repo)#\(pr.number): \(pr.title)", detail: "by \(pr.author)",
@@ -182,7 +184,7 @@ final class PullRequestsFeature: DashExtension {
                     }
                     if headChanged, reviewsAutomatically(pr) { requestReview(pr) }
                 }
-                for (uid, pr) in existing where !open.contains(uid) {
+                for (uid, pr) in existing where complete && !open.contains(uid) {
                     host.emit("pr.closed", from: self, title: "\(pr.repo)#\(pr.number) was merged or closed", detail: pr.title)
                     context.delete(pr)
                 }
@@ -229,16 +231,16 @@ final class PullRequestsFeature: DashExtension {
 
     // MARK: Feedback on your PRs
 
-    /// Reads the PR's reviews: counts reviewers whose latest decision is approve or request
-    /// changes, and announces a review newer than the last one seen.
-    func refreshFeedback(_ pr: PullRequest, client: GitHubClient, viewer: String) async throws {
-        let reviews = try await client.reviews(pr.repo, pr.number)
+    /// Reads the PR's reviews, which GitHub fetches (`github.pull_reviews`): counts reviewers whose
+    /// latest decision is approve or request changes, and announces a review newer than the last one seen.
+    func refreshFeedback(_ pr: PullRequest, viewer: String) async throws {
+        let reviews = try await fromGitHub("pull_reviews", Self.prInput(pr.repo, pr.number))["reviews"]?.array ?? []
         var decisions: [String: String] = [:]
         var newest: (user: String, state: String, at: Date)?
         for review in reviews {
-            guard let user = review["user"]?["login"]?.string, user != viewer,
+            guard let user = review["by"]?.string, user != viewer,
                   let state = review["state"]?.string, state != "PENDING" else { continue }
-            let at = ISO8601DateFormatter.date(review["submitted_at"]?.string) ?? .distantPast
+            let at = ISO8601DateFormatter.date(review["at"]?.string) ?? .distantPast
             // A comment doesn't undo an approval or a change request; a dismissal does.
             if state != "COMMENTED" { decisions[user] = state }
             if newest.map({ at > $0.at }) ?? true { newest = (user, state, at) }
@@ -319,8 +321,6 @@ final class PullRequestsFeature: DashExtension {
         }
     }
 
-    private static let maxDiffCharacters = 600_000
-
     static let reviewSchema: JSONValue = [
         "type": "object", "additionalProperties": false,
         "required": ["verdict", "risk", "summary", "findings", "testing"],
@@ -352,13 +352,12 @@ final class PullRequestsFeature: DashExtension {
         review.status = "running"
         try? host.context.save()
         do {
-            let client = try client
-            var diff = try await client.diff(pr.repo, pr.number)
-            var note = ""
-            if diff.count > Self.maxDiffCharacters {
-                note = "\nNOTE: the diff is \(diff.count) characters; only the first \(Self.maxDiffCharacters) are included. Say in the summary that the review is partial."
-                diff = String(diff.prefix(Self.maxDiffCharacters))
-            }
+            // The list has the description's start; the PR itself has all of it.
+            if let body = (try? await fromGitHub("pull", Self.prInput(pr.repo, pr.number)))?["body"]?.string { pr.body = body }
+            let (diff, total) = try await fetchDiff(pr)
+            let note = total.map {
+                "\nNOTE: the diff is \($0) characters; only the first \(diff.count) are included. Say in the summary that the review is partial."
+            } ?? ""
             let system = """
                 You review pull requests for a senior engineer. Report only problems that matter: bugs, \
                 regressions, security issues, data loss, concurrency errors, broken contracts, and missing tests \

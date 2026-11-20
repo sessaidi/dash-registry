@@ -17,11 +17,11 @@ struct SettingsTests {
         let harness = Harness(autoReview: false)
         harness.feature.trackOthers = false
         harness.feature.trackDrafts = false
-        harness.serve(["/repos/acme/api/pulls": .json(Fixtures.list(
+        harness.pullsOnGitHub(
             Fixtures.pull(1, sha: "a", author: "me"),
             Fixtures.pull(2, sha: "b", requested: ["me"]),
             Fixtures.pull(3, sha: "c"),
-            Fixtures.pull(4, sha: "d", author: "me", draft: true)))])
+            Fixtures.pull(4, sha: "d", author: "me", draft: true))
         await harness.feature.sync()
         #expect(harness.pulls().map(\.number) == [1, 2])
     }
@@ -43,30 +43,26 @@ struct SettingsTests {
 
     @Test func countsFeedbackAndAnnouncesOnlyNewReviews() async {
         let harness = Harness(autoReview: false)
-        func reviews(_ items: String...) -> StubProtocol.Reply { .json("[" + items.joined(separator: ",") + "]") }
-        func review(_ user: String, _ state: String, _ at: String) -> String {
-            #"{"user":{"login":"\#(user)"},"state":"\#(state)","submitted_at":"\#(at)"}"#
-        }
-        harness.serve([
-            "/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "a", author: "me"))),
-            "/repos/acme/api/pulls/1/reviews": reviews(review("ana", "APPROVED", "2026-11-10T10:00:00Z")),
-        ])
+        // As GitHub stores them (`github.pull_reviews`).
+        func reviews(_ items: JSONValue...) { harness.answer("github.pull_reviews", ["reviews": .array(items), "line_comments": []]) }
+        func review(_ user: String, _ state: String, _ at: String) -> JSONValue { ["by": .string(user), "state": .string(state), "body": "", "at": .string(at)] }
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a", author: "me"))
+        reviews(review("ana", "APPROVED", "2026-11-10T10:00:00Z"))
         await harness.feature.sync()
         let pr = harness.pulls()[0]
         #expect(pr.approvals == 1 && pr.changesRequested == 0 && pr.feedbackFrom == "ana")
         #expect(!harness.host.activity.events.contains { $0.kind == "pr.feedback" })
 
         // Bob asks for changes; Ana's later comment keeps her approval.
-        harness.serve([
-            "/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "a", author: "me", updated: "2026-11-11T09:00:00Z"))),
-            "/repos/acme/api/pulls/1/reviews": reviews(
-                review("ana", "APPROVED", "2026-11-10T10:00:00Z"),
-                review("bob", "CHANGES_REQUESTED", "2026-11-11T08:00:00Z"),
-                review("ana", "COMMENTED", "2026-11-11T08:30:00Z")),
-        ])
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a", author: "me", updated: "2026-11-11T09:00:00Z"))
+        reviews(
+            review("ana", "APPROVED", "2026-11-10T10:00:00Z"),
+            review("bob", "CHANGES_REQUESTED", "2026-11-11T08:00:00Z"),
+            review("ana", "COMMENTED", "2026-11-11T08:30:00Z"))
         await harness.feature.sync()
         #expect(pr.approvals == 1 && pr.changesRequested == 1)
         #expect(harness.host.activity.events.filter { $0.kind == "pr.feedback" }.map(\.title) == ["ana commented on your PR acme/api#1"])
         #expect(harness.feature.suggestions.contains { $0.id == "pull-requests.changes.acme/api#1" })
+        #expect(harness.github.fetched("github.pull_reviews").count == 2 && harness.requests.isEmpty)
     }
 }

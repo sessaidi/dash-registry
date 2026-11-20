@@ -82,7 +82,7 @@ extension PullRequestsFeature {
         discussion.entries = entries
         try? host.context.save()
 
-        let diff = (try? await client.diff(pr.repo, pr.number)) ?? ""
+        let diff = (try? await fetchDiff(pr))?.text ?? ""
         let review = latestReview(pr.uid)
         let history = entries.suffix(12).map { "\($0.author == "me" ? "Me" : "Dashii"): \($0.text)" }.joined(separator: "\n\n")
         let prompt = """
@@ -138,7 +138,7 @@ extension PullRequestsFeature {
 
     func reword(_ text: String, purpose: String, context: String, pr: PullRequest) async throws -> Rewording {
         guard let host else { throw ToolError("Pull Requests isn't ready.") }
-        let diff = (try? await client.diff(pr.repo, pr.number)) ?? ""
+        let diff = (try? await fetchDiff(pr))?.text ?? ""
         let prompt = """
             Pull request \(pr.repo)#\(pr.number) “\(pr.title)” by \(pr.author).
 

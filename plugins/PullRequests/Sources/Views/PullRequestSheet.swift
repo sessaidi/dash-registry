@@ -170,7 +170,8 @@ struct PullRequestSheet: View {
                 Panel(title: "Changes by file", systemImage: "chart.bar.xaxis", tint: .purple) { ChangesChart(files: files) }
             }
             Panel(title: "Description", systemImage: "text.alignleft", tint: .blue) {
-                if pr.body.isEmpty { Text("No description.").foregroundStyle(.secondary) } else { host.markdown(pr.body) }
+                let body = pull.data?["body"]?.string ?? pr.body
+                if body.isEmpty { Text("No description.").foregroundStyle(.secondary) } else { host.markdown(body) }
             }
         }
     }

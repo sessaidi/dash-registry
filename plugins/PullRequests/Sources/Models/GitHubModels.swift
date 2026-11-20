@@ -51,26 +51,27 @@ final class PullRequest {
 
     static func uid(_ repo: String, _ number: Int) -> String { "\(repo)#\(number)" }
 
-    /// Applies a pulls-list item. Returns true when the head commit changed.
+    /// Applies an item of GitHub's stored pull list (`github.pulls`). Returns true when the head
+    /// commit changed. The list has the description's start: a whole one fetched since is kept.
     @discardableResult
-    func apply(_ json: JSONValue, viewer: String) -> Bool {
+    func apply(_ item: JSONValue, viewer: String) -> Bool {
         func set<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<PullRequest, T>, _ value: T) {
             if self[keyPath: keyPath] != value { self[keyPath: keyPath] = value }
         }
-        let sha = json["head"]?["sha"]?.string ?? ""
+        let sha = item["sha"]?.string ?? ""
         let changed = sha != headSHA
-        set(\.title, json["title"]?.string ?? "")
-        set(\.author, json["user"]?["login"]?.string ?? "")
-        set(\.body, json["body"]?.string ?? "")
-        set(\.url, json["html_url"]?.string ?? "")
+        set(\.title, item["title"]?.string ?? "")
+        set(\.author, item["author"]?.string ?? "")
+        let excerpt = item["body"]?.string ?? ""
+        if excerpt.isEmpty || !body.hasPrefix(excerpt) { set(\.body, excerpt) }
+        set(\.url, item["url"]?.string ?? "")
         set(\.headSHA, sha)
-        set(\.headRef, json["head"]?["ref"]?.string ?? "")
-        set(\.baseRef, json["base"]?["ref"]?.string ?? "")
-        set(\.isDraft, json["draft"]?.bool ?? false)
-        set(\.createdAt, ISO8601DateFormatter.date(json["created_at"]?.string) ?? .now)
-        set(\.updatedAt, ISO8601DateFormatter.date(json["updated_at"]?.string) ?? .now)
-        let requested = json["requested_reviewers"]?.array?.contains { $0["login"]?.string == viewer } ?? false
-        set(\.reviewRequested, requested)
+        set(\.headRef, item["head"]?.string ?? "")
+        set(\.baseRef, item["base"]?.string ?? "")
+        set(\.isDraft, item["draft"]?.bool ?? false)
+        set(\.createdAt, ISO8601DateFormatter.date(item["created"]?.string) ?? .now)
+        set(\.updatedAt, ISO8601DateFormatter.date(item["updated"]?.string) ?? .now)
+        set(\.reviewRequested, item["requested_reviewers"]?.array?.contains { $0.string == viewer } ?? false)
         set(\.isMine, author == viewer)
         return changed
     }

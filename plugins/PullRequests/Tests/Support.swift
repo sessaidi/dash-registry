@@ -1,5 +1,6 @@
 import DashKit
 import Foundation
+import Ingestor
 import SwiftData
 import SwiftUI
 
@@ -113,7 +114,10 @@ final class FakeDashii: DashiiService {
     }
 }
 
-/// Stands in for the `github` integration plugin: a stubbed connection plus the exports it publishes.
+/// Stands in for the `github` integration plugin: a stubbed connection (for what the user sends),
+/// the exports it publishes, and its fetchers and readers. A fetch stores what `answers` holds for
+/// it, already in GitHub's stored shape, as GitHub's would; a reader returns what's stored with its
+/// freshness, or says what to fetch.
 @MainActor
 final class FakeGitHub: Integration {
     let id = "github"
@@ -122,6 +126,11 @@ final class FakeGitHub: Integration {
     var isConnected = true
     var exports: JSONValue
     let host: String
+    /// What GitHub answers each fetch: by "github.<what> #<number>", then by "github.<what>"; missing is a 404.
+    var answers: [String: JSONValue] = [:]
+    private(set) var fetches: [(fetcher: String, input: JSONValue)] = []
+    private var stored: [String: (data: JSONValue, at: Date)] = [:]
+    static let resources = ["whoami", "repo", "pulls", "pull", "pull_reviews", "pull_diff"]
 
     init(host: String, login: String = "me", repos: [String] = ["acme/api"]) {
         self.host = host
@@ -134,6 +143,36 @@ final class FakeGitHub: Integration {
             baseURL: URL(string: "https://\(host)")!,
             headers: ["Authorization": "Bearer t0ken", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"],
             session: StubProtocol.session())
+    }
+
+    var fetchers: [DataFetcher] {
+        Self.resources.map { what in
+            DataFetcher(name: "github." + what, summary: what) { [weak self] input in
+                guard let self else { return [:] }
+                guard isConnected else { throw ToolError("Add a GitHub token first.") }
+                fetches.append(("github." + what, input))
+                let answer = input["number"]?.int.flatMap { answers["github.\(what) #\($0)"] } ?? answers["github." + what]
+                guard let answer else { throw HTTPError(service: "GitHub", status: 404, message: "Not Found") }
+                stored[Self.key(what, input)] = (answer, .now)
+                return ["stored": 1]
+            }
+        }
+    }
+
+    var tools: [DashiiTool] {
+        Self.resources.map { what in
+            DashiiTool(name: "github_" + what, description: what) { [weak self] input in
+                let refresh: JSONValue = ["fetcher": .string("github." + what), "input": input]
+                guard let found = self?.stored[Self.key(what, input)] else { return ["fetched": false, "refresh": refresh] }
+                return Ingestor.answer(found.data, Freshness(syncedAt: found.at, maxAge: .seconds(600), refresh: refresh))
+            }
+        }
+    }
+
+    func fetched(_ fetcher: String) -> [JSONValue] { fetches.filter { $0.fetcher == fetcher }.map(\.input) }
+
+    private static func key(_ what: String, _ input: JSONValue) -> String {
+        what + " " + input.merging(["repo": input["repo"]?.string.map { .string($0.lowercased()) } ?? .null]).queryKey
     }
 }
 
@@ -187,6 +226,12 @@ struct Harness {
     var requests: [URLRequest] { StubProtocol.requests(apiHost) }
 
     func serve(_ routes: [String: StubProtocol.Reply]) { StubProtocol.serve(apiHost, routes: routes) }
+    /// What GitHub answers `fetcher` (for PR `number` only, when given), in GitHub's stored shape.
+    func answer(_ fetcher: String, number: Int? = nil, _ data: JSONValue) {
+        github.answers[fetcher + (number.map { " #\($0)" } ?? "")] = data
+    }
+    func pullsOnGitHub(_ items: JSONValue...) { answer("github.pulls", .array(items)) }
+    func diffOnGitHub(_ diff: String, number: Int? = nil) { answer("github.pull_diff", number: number, ["truncated": false, "diff": .string(diff)]) }
 
     func tool(_ name: String) throws -> DashiiTool {
         guard let tool = feature.tools.first(where: { $0.name == name }) else { throw ToolError("no tool \(name)") }
@@ -197,20 +242,15 @@ struct Harness {
     func reviews() -> [PRReview] { (try? host.context.fetch(FetchDescriptor<PRReview>())) ?? [] }
 }
 
-/// GitHub pulls-list JSON.
+/// Pull requests as GitHub stores them (`github.pulls` items), and a review reply.
 enum Fixtures {
     static func pull(_ number: Int, sha: String, author: String = "octocat", draft: Bool = false, requested: [String] = [],
-                     title: String? = nil, updated: String = "2026-11-10T09:30:00Z") -> String {
-        let reviewers = requested.map { #"{"login":"\#($0)"}"# }.joined(separator: ",")
-        return """
-            {"number":\(number),"title":"\(title ?? "PR \(number)")","user":{"login":"\(author)"},"body":"Fixes the thing.",
-             "html_url":"https://github.com/acme/api/pull/\(number)","draft":\(draft),
-             "head":{"sha":"\(sha)","ref":"feature-\(number)"},"base":{"ref":"main"},
-             "created_at":"2026-11-09T08:00:00Z","updated_at":"\(updated)","requested_reviewers":[\(reviewers)]}
-            """
+                     title: String? = nil, updated: String = "2026-11-10T09:30:00Z") -> JSONValue {
+        ["number": .number(Double(number)), "title": .string(title ?? "PR \(number)"), "author": .string(author), "body": "Fixes the thing.",
+         "url": .string("https://github.com/acme/api/pull/\(number)"), "state": "open", "draft": .bool(draft), "merged": false,
+         "sha": .string(sha), "head": .string("feature-\(number)"), "base": "main", "created": "2026-11-09T08:00:00Z",
+         "updated": .string(updated), "labels": [], "requested_reviewers": .array(requested.map(JSONValue.string))]
     }
-
-    static func list(_ items: String...) -> String { "[" + items.joined(separator: ",") + "]" }
 
     static let review = """
         {"verdict":"request_changes","risk":"high","summary":"Adds retries; 4xx responses are retried too.",

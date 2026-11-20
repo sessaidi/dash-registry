@@ -2,8 +2,8 @@ import DashKit
 import Foundation
 import SwiftData
 
-/// What Dashii can do with pull requests: list, read what Dash fetched (a PR, its diff, a
-/// branch's PRs), re-review, save a review in Dash. Opening a PR is the user's (approval, remote).
+/// What Dashii can do with pull requests: list, read what GitHub fetched into Dash (a PR, its
+/// diff, a branch's PRs), re-review, save a review in Dash. Opening a PR is the user's (approval, remote).
 extension PullRequestsFeature {
     private struct PRInput: Decodable { let repo: String; let number: Int }
     private struct ListInput: Decodable { let repo: String?; let filter: String? }
@@ -51,10 +51,24 @@ extension PullRequestsFeature {
                             "synced_at": syncedAt]
                 })
             },
-            reader("pr", description: "A pull request as Dash fetched it (data_fetch github.pr): description, changed files, human reviews, recent comments, with synced_at and stale; plus the latest Dashii review with its findings, from Dash.") { feature, repo, number in
-                ["dashii_review": feature.latestReview(PullRequest.uid(repo, number))?.json ?? .null]
+            DashiiTool(
+                name: "github_get_pr",
+                description: "A pull request as GitHub fetched it into Dash (data_fetch github.pull): description, state, branches, mergeability, size, with synced_at and stale; plus the latest Dashii review with its findings, from Dash. Its files: github_pull_files; human reviews: github_pull_reviews.",
+                properties: prProperties, required: ["repo", "number"]
+            ) { [weak self] input in
+                guard let self else { return nil }
+                let (checked, repo, number) = try Self.checkedInput(input)
+                let review = latestReview(PullRequest.uid(repo, number))?.json ?? .null
+                return try await githubReader("pull", checked).merging(["dashii_review": review])
             },
-            reader("pr_diff", description: "A pull request's unified diff as Dash fetched it (data_fetch github.pr_diff), with synced_at and stale. Large diffs are cut at 190,000 characters and marked as truncated."),
+            DashiiTool(
+                name: "github_get_diff",
+                description: "A pull request's unified diff as GitHub fetched it into Dash (data_fetch github.pull_diff), with synced_at and stale. Large diffs are cut at 190,000 characters and marked as truncated.",
+                properties: prProperties, required: ["repo", "number"]
+            ) { [weak self] input in
+                guard let self else { return nil }
+                return try await githubReader("pull_diff", try Self.checkedInput(input).input)
+            },
             branchPullsReader,
             DashiiTool(
                 name: "github_rerun_review",
@@ -106,21 +120,10 @@ extension PullRequestsFeature {
                 let request = try input.toolInput(CreateInput.self)
                 let client = try client
                 var base = request.base ?? ""
-                if base.isEmpty { base = try await client.defaultBranch(request.repo) }
+                if base.isEmpty { base = try await fromGitHub("repo", ["repo": .string(request.repo)])["default_branch"]?.string ?? "main" }
                 let pull = try await client.createPull(request.repo, title: request.title, head: request.head, base: base, body: request.body, draft: request.draft ?? true)
                 return ["url": pull["html_url"] ?? .null, "number": pull["number"] ?? .null]
             },
         ]
-    }
-
-    /// The reader of a fetched resource: same name and input as the old live tool.
-    private func reader(_ what: String, description: String,
-                        extra: @escaping @MainActor (PullRequestsFeature, String, Int) -> [String: JSONValue] = { _, _, _ in [:] }) -> DashiiTool {
-        let resource = resources.first { $0.what == what }!
-        return DashiiTool(name: resource.reader, description: description,
-                          properties: PullRequestResource.properties, required: PullRequestResource.required) { [weak self] input in
-            guard let self else { return nil }
-            return try read(resource, input) { extra(self, $0, $1) }
-        }
     }
 }

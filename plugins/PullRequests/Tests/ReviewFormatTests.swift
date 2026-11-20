@@ -71,7 +71,7 @@ struct ReviewFormatTests {
     @Test func pullRequestApplyTracksHeadChanges() {
         let pr = PullRequest(uid: PullRequest.uid("acme/api", 3), repo: "acme/api", number: 3)
         #expect(pr.uid == "acme/api#3")
-        let item = try! JSONValue.parse(Fixtures.pull(3, sha: "s1", author: "me", draft: true, requested: ["me", "bob"]))
+        let item = Fixtures.pull(3, sha: "s1", author: "me", draft: true, requested: ["me", "bob"])
         #expect(pr.apply(item, viewer: "me"))
         #expect(pr.isDraft && pr.isMine && pr.reviewRequested && pr.url == "https://github.com/acme/api/pull/3")
         #expect(!pr.apply(item, viewer: "bob") && !pr.isMine && pr.reviewRequested)

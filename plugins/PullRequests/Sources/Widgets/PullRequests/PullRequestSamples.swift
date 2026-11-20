@@ -13,11 +13,11 @@ enum PullRequestSamples {
                   approvals: Int = 0, changes: Int = 0, feedbackFrom: String = "") -> PullRequest {
             let pr = PullRequest(uid: PullRequest.uid(repo, number), repo: repo, number: number)
             pr.apply([
-                "title": .string(title), "user": ["login": .string(author)], "html_url": .string("https://github.com/\(repo)/pull/\(number)"),
-                "head": ["sha": .string(sha(repo, number)), "ref": .string(head)], "base": ["ref": "main"], "draft": .bool(draft),
-                "created_at": .string(now.addingTimeInterval(-minutesAgo * 60 - ageDays * 86_400).formatted(.iso8601)),
-                "updated_at": .string(now.addingTimeInterval(-minutesAgo * 60).formatted(.iso8601)),
-                "requested_reviewers": .array(requested ? [["login": .string(viewer)]] : []),
+                "title": .string(title), "author": .string(author), "url": .string("https://github.com/\(repo)/pull/\(number)"),
+                "sha": .string(sha(repo, number)), "head": .string(head), "base": "main", "draft": .bool(draft),
+                "created": .string(now.addingTimeInterval(-minutesAgo * 60 - ageDays * 86_400).formatted(.iso8601)),
+                "updated": .string(now.addingTimeInterval(-minutesAgo * 60).formatted(.iso8601)),
+                "requested_reviewers": .array(requested ? [.string(viewer)] : []),
                 "body": .string(body ?? "Retries transient failures with exponential backoff."),
             ], viewer: viewer)
             pr.approvals = approvals

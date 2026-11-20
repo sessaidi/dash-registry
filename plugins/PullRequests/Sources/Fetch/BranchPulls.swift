@@ -1,8 +1,9 @@
 import DashKit
 import Foundation
 
-/// The pull requests of a branch, open or not, fetched on request (`github.branch_pulls`) and kept
-/// in Dash's mirror: the Agents plugin uses them to tell whether a worktree's PR was merged.
+/// The pull requests of a branch, open or not, fetched through GitHub on request
+/// (`github.branch_pulls`) and kept in Dash's mirror: the Agents plugin uses them to tell whether a
+/// worktree's PR was merged.
 extension PullRequestsFeature {
     static let branchPullsKind = "github.branch_pulls"
 
@@ -45,15 +46,15 @@ extension PullRequestsFeature {
         return (repo, branch)
     }
 
-    /// Stores the branch's pulls. The receipt keeps them in `pulls` (the Agents plugin reads it).
+    /// Stores the branch's pulls, which GitHub fetches (`github.pulls` by head branch). The receipt
+    /// keeps them in `pulls` (the Agents plugin reads it).
     func branchPulls(repo: String, branch: String) async throws -> JSONValue {
-        let owner = repo.split(separator: "/")[0]
-        let head = "\(owner):\(branch)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        let found = try await client.get("/repos/\(repo)/pulls?state=all&head=\(head)&per_page=10").json.array ?? []
+        let list = try await fromGitHub("pulls", ["repo": .string(repo), "state": "all", "head": .string(branch)])
+        let found = (list.array ?? list["items"]?.array ?? []).prefix(10)
         let pulls: [JSONValue] = found.map { pull in
-            ["number": pull["number"] ?? .null, "title": pull["title"] ?? .null, "url": pull["html_url"] ?? .null,
-             "state": pull["state"] ?? .null, "merged": .bool(pull["merged_at"]?.string != nil), "draft": pull["draft"] ?? false,
-             "repo": .string(repo), "branch": .string(branch), "updated": pull["updated_at"] ?? .null]
+            ["number": pull["number"] ?? .null, "title": pull["title"] ?? .null, "url": pull["url"] ?? .null,
+             "state": pull["state"] ?? .null, "merged": pull["merged"] ?? false, "draft": pull["draft"] ?? false,
+             "repo": .string(repo), "branch": .string(branch), "updated": pull["updated"] ?? .null]
         }
         let value = Sanitizer.clean(["pulls": .array(pulls)])
         let unchanged = host?.synced.record(kind: Self.branchPullsKind, scope: repo, key: branch)?.value == value

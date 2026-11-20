@@ -34,7 +34,7 @@ struct PullRequestsSettingsView: View {
             } header: {
                 Text("Repositories")
             } footer: {
-                Text("Uses the GitHub integration's token. Unticked repositories are not checked.")
+                Text("The GitHub integration fetches them (with its token, retries and rate limits) and Dash keeps what it stored. Unticked repositories are not checked.")
             }
             Section("What to follow") {
                 Toggle("PRs waiting for my review", isOn: $pulls.trackRequested)

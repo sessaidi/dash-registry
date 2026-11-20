@@ -56,45 +56,34 @@ struct PullRequestsFeatureTests {
 
     // MARK: Sync
 
-    @Test func syncStoresOpenPullsAndEmitsActivity() async throws {
+    @Test func syncKeepsWhatGitHubFetchedAndEmitsActivity() async throws {
         let harness = Harness(autoReview: false)
-        harness.serve(["/repos/acme/api/pulls": .json(Fixtures.list(
-            Fixtures.pull(1, sha: "a1", author: "me"),
-            Fixtures.pull(2, sha: "b1", requested: ["me"], title: "Add retries")), etag: "e1")])
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a1", author: "me"), Fixtures.pull(2, sha: "b1", requested: ["me"], title: "Add retries"))
         await harness.feature.sync()
         #expect(harness.feature.lastError == nil && harness.feature.lastSync != nil)
+        #expect(harness.github.fetched("github.pulls") == [["repo": "acme/api"]])
 
         let pulls = harness.pulls()
         #expect(pulls.map(\.uid) == ["acme/api#1", "acme/api#2"])
         #expect(pulls[0].isMine && !pulls[0].reviewRequested)
         #expect(!pulls[1].isMine && pulls[1].reviewRequested && pulls[1].title == "Add retries")
-        #expect(pulls[1].headRef == "feature-2" && pulls[1].baseRef == "main" && pulls[1].headSHA == "b1")
+        #expect(pulls[1].headRef == "feature-2" && pulls[1].baseRef == "main" && pulls[1].headSHA == "b1" && pulls[1].body == "Fixes the thing.")
         #expect(pulls[1].updatedAt == ISO8601DateFormatter.date("2026-11-10T09:30:00Z"))
+        #expect(pulls[1].createdAt == ISO8601DateFormatter.date("2026-11-09T08:00:00Z"))
         let opened = harness.host.activity.events.filter { $0.kind == "pr.opened" }
         #expect(opened.count == 2 && opened.allSatisfy { $0.source == "pull-requests" })
         #expect(opened.first { $0.title.contains("#2") }?.importance == .notable)
         #expect(harness.reviews().isEmpty)
-    }
-
-    @Test func secondSyncSendsTheETagAndSkipsUnchangedRepos() async throws {
-        let harness = Harness(autoReview: false)
-        harness.serve(["/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "a1")), etag: "e1")])
-        await harness.feature.sync()
-        StubProtocol.serve(harness.apiHost) { request in
-            request.value(forHTTPHeaderField: "If-None-Match") == "e1" ? StubProtocol.Reply(status: 304) : .json("[]")
-        }
-        await harness.feature.sync()
-        #expect(harness.feature.lastError == nil)
-        #expect(harness.pulls().map(\.uid) == ["acme/api#1"])
-        #expect(harness.requests.last?.value(forHTTPHeaderField: "If-None-Match") == "e1")
+        // GitHub fetched; Pull Requests sent nothing itself.
+        #expect(harness.requests.isEmpty)
     }
 
     @Test func pushesClosuresAndUnwatchedRepos() async throws {
         let harness = Harness(autoReview: false)
-        harness.serve(["/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "a1"), Fixtures.pull(2, sha: "b1")))])
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a1"), Fixtures.pull(2, sha: "b1"))
         await harness.feature.sync()
         harness.host.context.insert(PullRequest(uid: "old/repo#9", repo: "old/repo", number: 9))
-        harness.serve(["/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "a2")))])
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a2"))
         await harness.feature.sync()
 
         #expect(harness.pulls().map(\.uid) == ["acme/api#1"])
@@ -103,20 +92,47 @@ struct PullRequestsFeatureTests {
         #expect(kinds.filter { $0 == "pr.updated" }.count == 1 && kinds.filter { $0 == "pr.closed" }.count == 1)
     }
 
+    @Test func aListGitHubCutClosesNothing() async throws {
+        let harness = Harness(autoReview: false)
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a1"), Fixtures.pull(2, sha: "b1"))
+        await harness.feature.sync()
+        harness.answer("github.pulls", ["items": [Fixtures.pull(1, sha: "a1")], "truncated": true, "total": 300])
+        await harness.feature.sync()
+        #expect(harness.pulls().map(\.uid) == ["acme/api#1", "acme/api#2"])
+        let full = (1...PullRequestsFeature.githubListLimit).map { Fixtures.pull($0 + 10, sha: "s\($0)") }
+        harness.answer("github.pulls", .array(full))
+        await harness.feature.sync()
+        #expect(harness.pulls().count == PullRequestsFeature.githubListLimit + 2)
+        #expect(!harness.host.activity.events.contains { $0.kind == "pr.closed" })
+    }
+
+    @Test func aFullDescriptionIsntCutBackToTheListsExcerpt() {
+        let pr = PullRequest(uid: "acme/api#1", repo: "acme/api", number: 1)
+        pr.body = "Fixes the thing. And explains why at length."
+        pr.apply(Fixtures.pull(1, sha: "a1"), viewer: "me")
+        #expect(pr.body == "Fixes the thing. And explains why at length.")
+        pr.apply(Fixtures.pull(1, sha: "a1").merging(["body": "Rewritten."]), viewer: "me")
+        #expect(pr.body == "Rewritten.")
+    }
+
     @Test func syncFailureIsReported() async throws {
         let harness = Harness()
-        harness.serve(["/repos/acme/api/pulls": .json(#"{"message":"Not Found"}"#, status: 404)])
         await harness.feature.sync()
         #expect(harness.feature.lastError?.contains("404") == true)
         await #expect(throws: ToolError.self) { try await harness.feature.prepare(host: harness.host) }
     }
 
+    @Test func noGitHubTokenFetchesNothing() async throws {
+        let harness = Harness()
+        harness.github.isConnected = false
+        await harness.feature.sync()
+        #expect(harness.github.fetches.isEmpty && harness.feature.lastError == nil)
+    }
+
     @Test func fetchesTheViewerWhenTheIntegrationDoesNotExportIt() async throws {
         let harness = Harness(login: "", autoReview: false)
-        harness.serve([
-            "/user": .json(#"{"login":"me"}"#),
-            "/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "a1", author: "me"))),
-        ])
+        harness.answer("github.whoami", ["login": "me", "organizations": []])
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a1", author: "me"))
         await harness.feature.sync()
         #expect(harness.feature.viewer == "me")
         #expect(harness.pulls().first?.isMine == true)
@@ -128,10 +144,9 @@ struct PullRequestsFeatureTests {
         let harness = Harness()
         harness.feature.reviewInstructions = "We use Go."
         harness.dashii.reply = Fixtures.review
-        harness.serve([
-            "/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "abc1234567"), Fixtures.pull(2, sha: "d1", draft: true))),
-            "/repos/acme/api/pulls/1": .text("diff --git a/Sources/Fetcher.swift b/Sources/Fetcher.swift\n+retry()\n"),
-        ])
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "abc1234567"), Fixtures.pull(2, sha: "d1", draft: true))
+        harness.answer("github.pull", number: 1, ["body": "Fixes the thing, and the retry storm behind it."])
+        harness.diffOnGitHub("diff --git a/Sources/Fetcher.swift b/Sources/Fetcher.swift\n+retry()\n")
         await harness.feature.sync()
         await harness.feature.reviewsFinished()
 
@@ -143,6 +158,7 @@ struct PullRequestsFeatureTests {
         #expect(review.summary == "Adds retries; 4xx responses are retried too.")
         #expect(review.testing == "No test for the give-up path.")
         #expect(review.findings.count == 2 && review.findings[0].line == 58 && review.findings[1].suggestion.isEmpty)
+        #expect(harness.github.fetched("github.pull_diff") == [["repo": "acme/api", "number": 1]])
 
         let call = try #require(harness.dashii.calls.first)
         #expect(harness.dashii.calls.count == 1)
@@ -150,6 +166,8 @@ struct PullRequestsFeatureTests {
         #expect(call.effort == "high" && call.model == DashiiModel.strong.rawValue && call.outputSchema == PullRequestsFeature.reviewSchema)
         #expect(call.system.hasSuffix("The user's review instructions:\nWe use Go."))
         #expect(call.prompt.contains("Repository: acme/api\nPR #1: PR 1\nAuthor: octocat\nBranch: feature-1 → main"))
+        // The whole description, from the PR GitHub fetched.
+        #expect(call.prompt.contains("Description:\nFixes the thing, and the retry storm behind it."))
         #expect(call.prompt.contains("<diff>\ndiff --git a/Sources/Fetcher.swift b/Sources/Fetcher.swift\n+retry()\n\n</diff>"))
         #expect(!call.prompt.contains("NOTE:"))
 
@@ -161,10 +179,8 @@ struct PullRequestsFeatureTests {
         let harness = Harness()
         harness.feature.reviewDrafts = true
         harness.dashii.reply = #"{"verdict":"approve","risk":"low","summary":"Fine.","testing":"","findings":[]}"#
-        harness.serve([
-            "/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(2, sha: "d1", draft: true))),
-            "/repos/acme/api/pulls/2": .text("+x\n"),
-        ])
+        harness.pullsOnGitHub(Fixtures.pull(2, sha: "d1", draft: true))
+        harness.diffOnGitHub("+x\n")
         await harness.feature.sync()
         await harness.feature.reviewsFinished()
         let review = try #require(harness.feature.latestReview("acme/api#2"))
@@ -172,28 +188,24 @@ struct PullRequestsFeatureTests {
         #expect(harness.host.activity.events.first { $0.kind == "review.completed" }?.importance == .notable)
     }
 
-    @Test func hugeDiffsAreCutAndMarkedPartial() async throws {
+    @Test func diffsGitHubCutAreMarkedPartial() async throws {
         let harness = Harness()
         harness.dashii.reply = Fixtures.review
-        let diff = String(repeating: "+", count: 600_010)
-        harness.serve([
-            "/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "a1"))),
-            "/repos/acme/api/pulls/1": .text(diff),
-        ])
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a1"))
+        harness.answer("github.pull_diff", ["truncated": true, "total_characters": 600_010, "diff": .string(String(repeating: "+", count: 190_000))])
         await harness.feature.sync()
         await harness.feature.reviewsFinished()
         let prompt = try #require(harness.dashii.calls.first?.prompt)
-        #expect(prompt.contains("NOTE: the diff is 600010 characters; only the first 600000 are included."))
-        #expect(!prompt.contains(String(repeating: "+", count: 600_001)))
+        #expect(prompt.contains("NOTE: the diff is 600010 characters; only the first 190000 are included."))
+        // Without the PR itself, the list's description is used.
+        #expect(prompt.contains("Description:\nFixes the thing."))
     }
 
     @Test func failedReviewsKeepTheError() async throws {
         let harness = Harness()
         harness.dashii.error = ToolError("Dashii is overloaded")
-        harness.serve([
-            "/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "a1"))),
-            "/repos/acme/api/pulls/1": .text("+x\n"),
-        ])
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a1"))
+        harness.diffOnGitHub("+x\n")
         await harness.feature.sync()
         await harness.feature.reviewsFinished()
         let review = try #require(harness.feature.latestReview("acme/api#1"))
@@ -201,13 +213,21 @@ struct PullRequestsFeatureTests {
         #expect(harness.host.activity.events.contains { $0.kind == "review.failed" && $0.detail == "Dashii is overloaded" })
     }
 
+    @Test func aDiffGitHubCouldntFetchFailsTheReview() async throws {
+        let harness = Harness()
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a1"))
+        await harness.feature.sync()
+        await harness.feature.reviewsFinished()
+        let review = try #require(harness.feature.latestReview("acme/api#1"))
+        #expect(review.status == "failed" && review.error?.contains("404") == true)
+        #expect(harness.dashii.calls.isEmpty)
+    }
+
     @Test func malformedReviewOutputFails() async throws {
         let harness = Harness()
         harness.dashii.reply = "Sure! Here is my review."
-        harness.serve([
-            "/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "a1"))),
-            "/repos/acme/api/pulls/1": .text("+x\n"),
-        ])
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a1"))
+        harness.diffOnGitHub("+x\n")
         await harness.feature.sync()
         await harness.feature.reviewsFinished()
         #expect(harness.feature.latestReview("acme/api#1")?.status == "failed")
@@ -216,10 +236,8 @@ struct PullRequestsFeatureTests {
     @Test func missingFieldsFallBackToDefaults() async throws {
         let harness = Harness()
         harness.dashii.reply = #"{"findings":[{"file":"a.swift"}]}"#
-        harness.serve([
-            "/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "a1"))),
-            "/repos/acme/api/pulls/1": .text("+x\n"),
-        ])
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a1"))
+        harness.diffOnGitHub("+x\n")
         await harness.feature.sync()
         await harness.feature.reviewsFinished()
         let review = try #require(harness.feature.latestReview("acme/api#1"))
@@ -229,10 +247,8 @@ struct PullRequestsFeatureTests {
     @Test func rerunReplacesAFinishedReviewOfTheSameCommit() async throws {
         let harness = Harness()
         harness.dashii.reply = Fixtures.review
-        harness.serve([
-            "/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "a1"))),
-            "/repos/acme/api/pulls/1": .text("+x\n"),
-        ])
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a1"))
+        harness.diffOnGitHub("+x\n")
         await harness.feature.sync()
         await harness.feature.reviewsFinished()
         let pr = try #require(harness.feature.pull("acme/api#1"))
@@ -248,10 +264,8 @@ struct PullRequestsFeatureTests {
     @Test func interruptedReviewsResumeOnStart() async throws {
         let harness = Harness(autoReview: false)
         harness.dashii.reply = Fixtures.review
-        harness.serve([
-            "/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "a1"))),
-            "/repos/acme/api/pulls/1": .text("+x\n"),
-        ])
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "a1"))
+        harness.diffOnGitHub("+x\n")
         await harness.feature.sync()
         let interrupted = PRReview(prUID: "acme/api#1", headSHA: "a1", model: "claude-test")
         interrupted.status = "running"
@@ -270,14 +284,13 @@ struct PullRequestsFeatureTests {
     @Test func reviewsNeverTouchGitHub() async throws {
         let harness = Harness()
         harness.dashii.reply = Fixtures.review
-        harness.serve([
-            "/repos/acme/api/pulls": .json(Fixtures.list(Fixtures.pull(1, sha: "abc1234567"))),
-            "/repos/acme/api/pulls/1": .text("+x\n"),
-        ])
+        harness.pullsOnGitHub(Fixtures.pull(1, sha: "abc1234567"))
+        harness.diffOnGitHub("+x\n")
         await harness.feature.sync()
         await harness.feature.reviewsFinished()
         #expect(harness.feature.latestReview("acme/api#1")?.status == "done")
-        // Only reads went to GitHub.
-        #expect(harness.requests.allSatisfy { ($0.httpMethod ?? "GET") == "GET" })
+        // Only GitHub's fetchers read; nothing was sent.
+        #expect(harness.requests.isEmpty)
+        #expect(Set(harness.github.fetches.map(\.fetcher)) == ["github.pulls", "github.pull", "github.pull_diff"])
     }
 }
