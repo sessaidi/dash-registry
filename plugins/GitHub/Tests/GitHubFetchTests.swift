@@ -22,8 +22,8 @@ struct GitHubFetchTests {
 
     nonisolated static let repo = "/repos/acme/billing-api"
     nonisolated static let pr = #"""
-        {"number":7,"title":"Retries","user":{"login":"ada"},"state":"open","draft":false,"merged_at":null,"head":{"ref":"feature/x"},
-         "base":{"ref":"main"},"labels":[{"name":"backend"}],"requested_reviewers":[],"updated_at":"2026-11-17T09:00:00Z",
+        {"number":7,"title":"Retries","user":{"login":"ada"},"state":"open","draft":false,"merged_at":null,"head":{"ref":"feature/x","sha":"abc123def"},
+         "base":{"ref":"main"},"labels":[{"name":"backend"}],"requested_reviewers":[],"created_at":"2026-11-16T08:00:00Z","updated_at":"2026-11-17T09:00:00Z",
          "comments":2,"review_comments":3,"html_url":"https://github.com/acme/billing-api/pull/7","body":"Set GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789 locally"}
         """#
 
@@ -35,7 +35,11 @@ struct GitHubFetchTests {
         Case(fetcher: "github.branches", input: ["repo": "acme/billing-api"], routes: [repo + "/branches": #"[{"name":"main","commit":{"sha":"abcdef123456"},"protected":true}]"#],
              path: repo + "/branches") { $0["items"]?[0]?["sha"] == "abcdef1" },
         Case(fetcher: "github.pulls", input: ["repo": "acme/billing-api"], routes: [repo + "/pulls": "[\(pr)]"],
-             path: repo + "/pulls") { $0["items"]?[0]?["number"] == 7 && $0["items"]?[0]?["author"] == "ada" },
+             path: repo + "/pulls") { answer in
+                 let pull = answer["items"]?[0]
+                 return pull?["number"] == 7 && pull?["author"] == "ada" && pull?["sha"] == "abc123def" && pull?["created"] == "2026-11-16T08:00:00Z"
+                     && pull?["body"]?.string?.hasPrefix("Set GITHUB_TOKEN=") == true && pull?["body"]?.string?.contains("ghp_") == false
+             },
         Case(fetcher: "github.pull", input: ["repo": "acme/billing-api", "number": 7], routes: [repo + "/pulls/7": pr],
              path: repo + "/pulls/7") { $0["title"] == "Retries" && $0["body"]?.string?.contains("ghp_") == false && $0["comments"] == 2 && $0["review_comments"] == 3 },
         Case(fetcher: "github.pull_files", input: ["repo": "acme/billing-api", "number": 7],
@@ -44,6 +48,8 @@ struct GitHubFetchTests {
         Case(fetcher: "github.pull_reviews", input: ["repo": "acme/billing-api", "number": 7],
              routes: [repo + "/pulls/7/reviews": #"[{"user":{"login":"bob"},"state":"APPROVED","body":"ok"}]"#, repo + "/pulls/7/comments": "[]"],
              path: repo + "/pulls/7/reviews") { $0["reviews"]?[0]?["by"] == "bob" && $0["line_comments"] == [] },
+        Case(fetcher: "github.pull_diff", input: ["repo": "acme/billing-api", "number": 7], routes: [repo + "/pulls/7": "diff --git a/retry.go b/retry.go\n+retry()\n"],
+             path: repo + "/pulls/7") { $0["diff"]?.string?.hasPrefix("diff --git a/retry.go") == true && $0["truncated"] == false },
         Case(fetcher: "github.checks", input: ["repo": "acme/billing-api", "ref": "main"],
              routes: [repo + "/commits/main/check-runs": #"{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}"#,
                       repo + "/commits/main/status": #"{"state":"failure","statuses":[]}"#],
@@ -215,6 +221,34 @@ struct GitHubFetchTests {
         #expect(try await dash.fetch("github.range", range)["unchanged"] == 1)
         let commits = try #require(try await dash.runTool("github_range", range))
         #expect(commits["items"] == [["sha": "c1", "author": "Ann", "date": "2026-10-02T00:00:00Z", "subject": "Fix"]])
+    }
+
+    @Test func pullListsPageAndFilterByHeadBranch() async throws {
+        let next = "https://\(stub)\(Self.repo)/pulls?page=2"
+        StubHTTP.serve(stub) { request in
+            let page = request.url?.query()?.contains("page=2") == true ? 2 : 1
+            let pull = Self.pr.replacingOccurrences(of: #""number":7"#, with: "\"number\":\(page)")
+            return (200, Data("[\(pull)]".utf8), ["Content-Type": "application/json", "Link": "<\(next)>; rel=\"next\""])
+        }
+        _ = try await dash.fetch("github.pulls", ["repo": "acme/billing-api", "state": "all", "head": "feature/x"])
+        let sent = StubHTTP.requests(stub).filter { $0.url?.path() == Self.repo + "/pulls" }
+        #expect(sent.count == GitHubIntegration.pullPages)
+        let query = (sent.first?.url).flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+        #expect(Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value ?? "") })
+            == ["state": "all", "head": "acme:feature/x", "sort": "updated", "direction": "desc", "per_page": "100"])
+        let pulls = try #require(try await dash.runTool("github_pulls", ["repo": "acme/billing-api", "state": "all", "head": "feature/x"]))
+        #expect(pulls["items"]?.array?.compactMap { $0["number"]?.int } == [1, 2])
+        #expect(GitHubIntegration.headQuery(["repo": "acme/billing-api", "head": "fork:feature/x"]) == "fork:feature/x")
+        #expect(GitHubIntegration.headQuery(["repo": "acme/billing-api"]) == nil)
+    }
+
+    @Test func diffsAskForTheDiffAndAreCutUnderTheCap() async throws {
+        serve([Self.repo + "/pulls/7": "+x\n"])
+        _ = try await dash.fetch("github.pull_diff", ["repo": "acme/billing-api", "number": 7])
+        #expect(pullRequests().last?.value(forHTTPHeaderField: "Accept") == "application/vnd.github.diff")
+        let cut = GitHubIntegration.cut(diff: String(repeating: "é", count: 100_000))
+        #expect(cut["truncated"] == true && cut["total_characters"] == 100_000)
+        #expect((cut["diff"]?.string?.utf8.count ?? 0) <= GitHubIntegration.diffLimit)
     }
 
     // MARK: Conditional requests and rate limits

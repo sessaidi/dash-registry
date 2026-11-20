@@ -50,11 +50,15 @@ extension GitHubIntegration {
                            properties: ["repo": repo], required: ["repo"], source: .route(IngestRoute("/repos/{repo}/branches", query: pages, map: IngestMapper([
                                "name": "name", "sha": .prefix("commit.sha", 7), "protected": .path("protected", or: false),
                            ])))),
-            GitHubResource(what: "pulls", summary: "Pull requests of a repository: open (default), closed or all, optionally by author or base branch.",
+            GitHubResource(what: "pulls", summary: "Pull requests of a repository, most recently updated first (up to 200): open (default), closed or all, optionally by author, base or head branch.",
                            properties: ["repo": repo, "state": JSONSchema.string("open, closed or all.", enum: ["open", "closed", "all"]),
-                                        "author": JSONSchema.string("Only this author's."), "base": JSONSchema.string("Only into this branch.")],
+                                        "author": JSONSchema.string("Only this author's."), "base": JSONSchema.string("Only into this branch."),
+                                        "head": JSONSchema.string("Only from this branch (name, or owner:branch for a fork).")],
                            required: ["repo"], queryShaped: true,
-                           source: .route(IngestRoute("/repos/{repo}/pulls", query: ["state": .input("state", default: "open"), "base": .input("base"), "per_page": "50"],
+                           source: .route(IngestRoute("/repos/{repo}/pulls", query: ["state": .input("state", default: "open"), "base": .input("base"),
+                                                                                    "head": .compute(Self.headQuery), "sort": "updated", "direction": "desc",
+                                                                                    "per_page": "100"],
+                                                      paging: .linkHeader, maxPages: Self.pullPages,
                                                       map: Self.pullMapper.with { item, input in
                                                           guard let author = input["author"]?.string?.lowercased() else { return true }
                                                           return item["user"]?["login"]?.string?.lowercased() == author
@@ -82,6 +86,12 @@ extension GitHubIntegration {
                                    "by": "user.login", "file": "path", "line": "line", "body": "body", "at": "created_at",
                                ])),
                            ])),
+            GitHubResource(what: "pull_diff", summary: "A pull request's unified diff, cut at 190,000 characters and marked as truncated.",
+                           properties: ["repo": repo, "number": number], required: ["repo", "number"], source: .load { github, input in
+                               let diff = try await github.ingestClient.text(try Self.repoPath(input) + "/pulls/\(input["number"]?.int ?? 0)",
+                                                                             headers: ["Accept": "application/vnd.github.diff"])
+                               return Self.cut(diff: diff)
+                           }),
             GitHubResource(what: "checks", summary: "CI on a commit, branch or PR head: each check run's status and conclusion, plus the combined commit status.",
                            properties: ["repo": repo, "ref": JSONSchema.string("Commit SHA, branch or tag.")], required: ["repo", "ref"], source: .parts([
                                "checks": IngestRoute("/repos/{repo}/commits/{ref}/check-runs", query: pages, items: "check_runs", map: IngestMapper([
@@ -171,10 +181,31 @@ extension GitHubIntegration {
 
 /// What Dash keeps of GitHub's objects.
 extension GitHubIntegration {
+    /// Pages of 100 pull requests a list fetches: a list this long may have been cut.
+    nonisolated static let pullPages = 2
+    /// Diffs are cut here (UTF-8 bytes) so the stored answer stays under the 200 KB cap.
+    nonisolated static let diffLimit = 190_000
+
+    /// A list's descriptions are cut to their start; one pull request (`github.pull`) has it whole.
     nonisolated static var pullMapper: IngestMapper {
         IngestMapper(["number": "number", "title": "title", "author": "user.login", "state": "state", "draft": .path("draft", or: false),
-                      "merged": .exists("merged_at"), "head": "head.ref", "base": "base.ref", "updated": "updated_at", "url": "html_url",
+                      "merged": .exists("merged_at"), "head": "head.ref", "base": "base.ref", "sha": "head.sha", "body": .prefix("body", 300),
+                      "created": "created_at", "updated": "updated_at", "url": "html_url",
                       "labels": "labels[].name", "requested_reviewers": "requested_reviewers[].login"])
+    }
+
+    /// GitHub filters on "owner:branch"; a bare branch is the repository owner's.
+    nonisolated static func headQuery(_ input: JSONValue) -> String? {
+        guard let head = input["head"]?.string, !head.isEmpty else { return nil }
+        if head.contains(":") { return head }
+        return (input["repo"]?.string?.split(separator: "/").first).map { "\($0):\(head)" }
+    }
+
+    nonisolated static func cut(diff: String) -> JSONValue {
+        guard diff.utf8.count > diffLimit else { return ["truncated": false, "diff": .string(diff)] }
+        var cut = String(decoding: diff.utf8.prefix(diffLimit), as: UTF8.self)
+        if cut.utf8.count > diffLimit { cut = String(cut.dropLast()) }
+        return ["truncated": true, "total_characters": .number(Double(diff.count)), "diff": .string(cut)]
     }
 
     nonisolated static var runMapper: IngestMapper {
