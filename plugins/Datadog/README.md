@@ -21,12 +21,20 @@ and posts activity when a monitor starts alerting.
    slos_read, hosts_read, apm_service_catalog_read).
 3. Settings › Datadog in Dash: pick the site (datadoghq.com, datadoghq.eu, us3, us5, ap1…),
    paste both keys. The status shows the key's owner once `/api/v1/validate` accepts it.
+4. **Keep fetched**, in the same pane: while Dash runs, it fetches on a schedule. Each line has
+   an on/off switch and an interval, shows when it last ran and what it stored, and has
+   **Run now**. The lines are the monitors not OK (`datadog.monitors`, every minute, on; the
+   Monitors widget shows what it stores), active incidents (every 5 minutes, off) and SLOs
+   (hourly, off). The schedule waits while a key is missing, and while Datadog's rate limit is
+   used up.
 
 ## Fetch, then read
 
 Dashii and agents never call Datadog. They read what Dash has stored. When it's missing or stale,
 they ask the integration to fetch it with `data_fetch`, then read it again. Each fetcher calls
-Datadog and stores a sanitized answer (at most 200 KB) in Dash's database, per site, then returns a
+Datadog (up to three tries on a dropped connection, a timeout or a server error; the last ETag
+sent; a pause for a minute after a 429, or until the reset time when an answer says the limit is
+used up) and stores a sanitized answer (at most 200 KB) in Dash's database, per site, then returns a
 receipt: `{stored, unchanged, keys, synced_at, read_with}`. Each reader has the old tool's name and
 input. It returns the stored answer with `synced_at`, `stale` and `refresh` (the `data_fetch` call
 that refreshes it). If nothing is stored yet, it returns `{"fetched": false, "hint", "refresh"}`.
@@ -50,10 +58,12 @@ Answers to queries are kept for a day.
 
 Relative windows (`minutes`, `now-15m`) count from the fetch. Answers over 60,000 characters are
 cut. DashQL datasets: `datadog_logs` and `datadog_events`, the fetched rows with the fetch's
-`query`, `synced_at` and `stale`; `monitors` is the Monitors feature's, checked every minute.
+`query`, `synced_at` and `stale`; `monitors` is the Monitors feature's, what the schedule last stored.
 
 ## Widget
 
-`datadog.monitors`: narrow shows counts (Alert, Warn, No data); medium a list, worst first;
+`datadog.monitors` reads what the schedule's monitors line stores; it sends no request of its
+own, and **Refresh** runs that line now. It posts activity when a monitor starts alerting.
+Narrow shows counts (Alert, Warn, No data); medium a list, worst first;
 wide and large add a detail pane for the selected monitor. Dashii can `filter`, `select` and
 `refresh` it.
