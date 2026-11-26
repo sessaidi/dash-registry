@@ -304,14 +304,14 @@
       "id": "releases",
       "name": "Releases",
       "kind": "feature",
-      "version": "1.8.0",
+      "version": "1.9.0",
       "plugin": {
-        "download": "dist/releases-1.8.0.dashplugin.zip",
+        "download": "dist/releases-1.9.0.dashplugin.zip",
         "minimumDashKit": "2.4.0",
         "provides": [
           "releases"
         ],
-        "sha256": "0714ebfdff59a8ccab4190d770d225a850f56bc993a2fcfc776f6d881491f4fa"
+        "sha256": "f0d1bcd9f5d841be663043a446b124499cf6953aeb79c926c57fc64d340d7d55"
       },
       "description": "A native release timeline from your repositories' git tags: trains, builds, hotfixes, what each release shipped and what was live when.",
       "icon": "point.bottomleft.forward.to.point.topright.scurvepath",
