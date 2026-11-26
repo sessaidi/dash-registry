@@ -35,6 +35,11 @@ Settings › AWS:
 - **Region**: overrides the profile's region. Empty uses the profile's region, else `us-east-1`.
 - **Check**: re-reads `~/.aws` and calls STS `GetCallerIdentity`. The status shows the ARN
   Dash acts as.
+- **Keep fetched**: while Dash runs, it fetches on a schedule in the profile's region. Each line
+  has an on/off switch and an interval, shows when it last ran and what it stored, and has
+  **Run now**. The lines are Lambda functions and EKS clusters (hourly, on) and CloudWatch log
+  groups (hourly, off). The schedule waits while no profile is chosen, and while AWS's rate
+  limit is used up.
 - **Features using this integration**: lists the installed features that require or
   optionally use `aws`.
 
@@ -42,7 +47,8 @@ Settings › AWS:
 
 Dashii and agents never call AWS. They read what Dash has stored. When it's missing or stale,
 they ask the integration to fetch it with `data_fetch`, then read it again. Each fetcher calls AWS
-in the profile's region and stores a sanitized answer (at most 200 KB) in Dash's database, per
+in the profile's region (REST reads get up to three tries on a dropped connection, a timeout or a
+server error, and a pause for a minute after a 429) and stores a sanitized answer (at most 200 KB) in Dash's database, per
 profile and region, then returns a receipt: `{stored, unchanged, keys, synced_at, read_with}`. Each
 reader returns the stored answer with `synced_at`, `stale` and `refresh` (the `data_fetch` call
 that refreshes it). If nothing is stored yet, it returns `{"fetched": false, "hint", "refresh"}`.
