@@ -36,6 +36,11 @@ Settings › Docker:
 - **Detected sockets**: the sockets found, with **Use** to pick one.
 - **Check Connection**: calls `GET /version`. The status shows the Docker version and the
   socket.
+- **Keep fetched**: while Dash runs, it fetches on a schedule. Each line has an on/off switch
+  and an interval, shows when it last ran and what it stored, and has **Run now**. The lines
+  are the containers (`docker.containers`, every 5 minutes, on), Compose projects (every 15
+  minutes, off), images (hourly, off) and disk usage (every 6 hours, off). The schedule waits
+  while no socket is found.
 
 ## Widgets
 
