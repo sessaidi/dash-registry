@@ -21,6 +21,18 @@ struct JiraParsingTests {
         #expect(issue.assignee == nil && issue.priority == nil && issue.updated == nil && issue.labels.isEmpty)
     }
 
+    @Test func readerItems() {
+        let issue = JiraClient.Issue(item: issueItem("WEB-1", summary: "Fix checkout", statusID: "10002", status: "Code Review", id: "501"))
+        #expect(issue.id == "501" && issue.key == "WEB-1" && issue.summary == "Fix checkout")
+        #expect(issue.statusID == "10002" && issue.statusName == "Code Review" && issue.statusCategory == "indeterminate")
+        #expect(issue.assignee == "Maya Chen" && issue.priority == "High" && issue.issueType == "Story" && issue.labels == ["web", "q2"])
+        #expect(issue.updated == Date(timeIntervalSince1970: 1_772_619_630))
+        #expect(JiraClient.Issue(item: ["key": "WEB-2", "assignee": nil]).assignee == nil)
+        #expect(JiraClient.Column(item: ["name": "Doing", "status_ids": ["3", "10002"]]) == JiraClient.Column(name: "Doing", statusIDs: ["3", "10002"]))
+        #expect(JiraClient.BoardInfo(item: ["id": 7, "name": "Web", "type": "scrum", "project": "WEB"]) == JiraClient.BoardInfo(id: 7, name: "Web", type: "scrum", project: "WEB"))
+        #expect(JiraClient.BoardInfo(item: ["name": "No id"]) == nil)
+    }
+
     @Test func plainTextFlattensADF() throws {
         let doc = try JSONValue.parse("""
             {"type":"doc","version":1,"content":[
@@ -41,72 +53,6 @@ struct JiraParsingTests {
 struct JiraClientTests {
     static func client(_ host: String) -> JiraClient {
         JiraClient(connection: FakeAtlassian(host: host).connection!)
-    }
-
-    @Test func searchFollowsPageTokens() async throws {
-        StubProtocol.serve("search.test") { request in
-            let token = request.jsonBody?["nextPageToken"]?.string
-            let page = token == nil
-                ? issuesPage([issueJSON("A-1"), issueJSON("A-2")], next: "p2")
-                : issuesPage([issueJSON("A-3")])
-            return (200, Data(page.utf8))
-        }
-        let issues = try await Self.client("search.test").search("project = A")
-        #expect(issues.map(\.key) == ["A-1", "A-2", "A-3"])
-
-        let requests = StubProtocol.requests("search.test")
-        #expect(requests.count == 2)
-        let first = try #require(requests.first)
-        #expect(first.httpMethod == "POST" && first.url?.path() == "/rest/api/3/search/jql")
-        #expect(first.value(forHTTPHeaderField: "Authorization") == "Basic dGVzdEBleGFtcGxlLmNvbTp0b2tlbg==")
-        #expect(first.jsonBody?["jql"] == "project = A")
-        #expect(first.jsonBody?["maxResults"] == 100)
-        #expect(first.jsonBody?["fields"]?.array?.count == JiraClient.issueFields.count)
-        #expect(requests.last?.jsonBody?["nextPageToken"] == "p2")
-    }
-
-    @Test func searchStopsAtLimit() async throws {
-        StubProtocol.serve("limit.test") { _ in (200, Data(issuesPage([issueJSON("A-1"), issueJSON("A-2")], next: "more").utf8)) }
-        let issues = try await Self.client("limit.test").search("x", limit: 3)
-        #expect(issues.map(\.key) == ["A-1", "A-2", "A-1"])
-        #expect(StubProtocol.requests("limit.test").count == 2)
-        // Each page asks only for what's still missing.
-        #expect(StubProtocol.requests("limit.test").last?.jsonBody?["maxResults"] == 1)
-    }
-
-    @Test func boardColumns() async throws {
-        StubProtocol.serve("columns.test", routes: [
-            "GET /rest/agile/1.0/board/7/configuration": """
-                {"columnConfig":{"columns":[{"name":"To Do","statuses":[{"id":"1"}]},{"name":"Doing","statuses":[{"id":"3"},{"id":"10002"}]}]}}
-                """,
-        ])
-        let columns = try await Self.client("columns.test").boardColumns(7)
-        #expect(columns == [JiraClient.Column(name: "To Do", statusIDs: ["1"]), JiraClient.Column(name: "Doing", statusIDs: ["3", "10002"])])
-    }
-
-    @Test func boardIssuesFromActiveSprints() async throws {
-        StubProtocol.serve("scrum.test", routes: [
-            "GET /rest/agile/1.0/board/7/sprint": #"{"values":[{"id":41},{"id":42}]}"#,
-            "GET /rest/agile/1.0/board/7/sprint/41/issue": issuesPage([issueJSON("S-1")]),
-            "GET /rest/agile/1.0/board/7/sprint/42/issue": issuesPage([issueJSON("S-2")]),
-        ])
-        let issues = try await Self.client("scrum.test").boardIssues(7)
-        #expect(issues.map(\.key) == ["S-1", "S-2"])
-        let sprint = try #require(StubProtocol.requests("scrum.test").first)
-        #expect(sprint.query("state") == "active")
-        #expect(StubProtocol.requests("scrum.test").last?.query("fields") == JiraClient.issueFields.joined(separator: ","))
-    }
-
-    @Test func boardIssuesFallsBackToKanban() async throws {
-        // Kanban boards reject the sprint endpoint; the board's open/recent issues are used instead.
-        StubProtocol.serve("kanban.test", routes: [
-            "GET /rest/agile/1.0/board/9/issue": issuesPage([issueJSON("K-1"), issueJSON("K-2")]),
-        ])
-        let issues = try await Self.client("kanban.test").boardIssues(9)
-        #expect(issues.map(\.key) == ["K-1", "K-2"])
-        let request = try #require(StubProtocol.requests("kanban.test").last)
-        #expect(request.query("jql") == "statusCategory != Done OR resolved >= -14d")
-        #expect(request.query("maxResults") == "200")
     }
 
     @Test func transitionsAndComment() async throws {
@@ -133,9 +79,9 @@ struct JiraClientTests {
 
     @Test func errorsSurfaceJiraMessages() async throws {
         StubProtocol.serve("error.test") { _ in (400, Data(#"{"errorMessages":["The value 'NOPE' does not exist for the field 'project'."]}"#.utf8)) }
-        await #expect(throws: HTTPError.self) { try await Self.client("error.test").search("project = NOPE") }
+        await #expect(throws: HTTPError.self) { try await Self.client("error.test").transitions("NOPE-1") }
         do {
-            _ = try await Self.client("error.test").search("project = NOPE")
+            _ = try await Self.client("error.test").transitions("NOPE-1")
         } catch {
             #expect(error.localizedDescription == "Jira error 400: The value 'NOPE' does not exist for the field 'project'.")
         }

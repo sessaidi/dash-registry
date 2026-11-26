@@ -25,7 +25,7 @@ final class JiraIssue {
     var pinned: Bool = false
     var url: String
 
-    init(_ issue: JiraClient.Issue, url: URL) {
+    init(_ issue: JiraClient.Issue, url: String) {
         key = issue.key
         summary = issue.summary
         statusID = issue.statusID
@@ -38,7 +38,7 @@ final class JiraIssue {
         labels = issue.labels
         onBoard = false
         followed = false
-        self.url = url.absoluteString
+        self.url = url
     }
 
     func apply(_ issue: JiraClient.Issue) {

@@ -6,29 +6,16 @@ import Testing
 /// Several boards, tickets followed by key, and the old single-board setting.
 @MainActor
 struct FollowTests {
-    nonisolated static func columns(_ name: String) -> String {
-        #"{"columnConfig":{"columns":[{"name":"\#(name)","statuses":[{"id":"3"}]}]}}"#
-    }
-
     /// Boards 7 and 8; the JQL search answers by what it asks for.
-    static func serve(_ host: String) {
-        StubProtocol.serve(host) { request in
-            let path = request.url?.path() ?? ""
-            let jql = request.httpBody.flatMap { try? JSONValue.parse($0) }?["jql"]?.string ?? ""
-            let body: String? = switch path {
-            case "/rest/agile/1.0/board/7/configuration": columns("Doing")
-            case "/rest/agile/1.0/board/8/configuration": columns("Ops")
-            case "/rest/agile/1.0/board/7/issue": issuesPage([issueJSON("WEB-1"), issueJSON("WEB-2")])
-            case "/rest/agile/1.0/board/8/issue": issuesPage([issueJSON("OPS-1"), issueJSON("WEB-2")])
-            case "/rest/agile/1.0/board": #"{"values":[{"id":7,"name":"Web","type":"scrum","location":{"projectKey":"WEB"}},{"id":8,"name":"Ops","type":"kanban"}]}"#
-            case "/rest/api/3/search/jql":
-                jql.contains("GONE-1") && jql.hasPrefix("key in") ? nil  // a missing key fails the whole query
-                    : jql == "key = GONE-1" ? nil
-                    : jql.hasPrefix("key") ? issuesPage([issueJSON("KAN-9")])
-                    : issuesPage([])
-            default: nil
+    static func serve(_ atlassian: FakeAtlassian) {
+        atlassian.serve(boards: [7: ([("Doing", ["3"])], [issueItem("WEB-1"), issueItem("WEB-2")]),
+                                 8: ([("Ops", ["3"])], [issueItem("OPS-1"), issueItem("WEB-2")])],
+                        boardList: [["id": 7, "name": "Web", "type": "scrum", "project": "WEB"], ["id": 8, "name": "Ops", "type": "kanban", "project": nil]]) { jql in
+            if jql.contains("GONE-1") && jql.hasPrefix("key in") || jql == "key = GONE-1" {
+                // A missing key fails the whole query.
+                throw HTTPError(service: "Atlassian", status: 400, message: "An issue with key 'GONE-1' does not exist")
             }
-            return body.map { (200, Data($0.utf8)) } ?? (400, Data(#"{"errorMessages":["no"]}"#.utf8))
+            return jql.hasPrefix("key") ? [issueItem("KAN-9")] : []
         }
     }
 
@@ -38,9 +25,9 @@ struct FollowTests {
     }
 
     @Test func followsSeveralBoardsAndTicketsByKey() async throws {
-        Self.serve("follow.test")
-        let (feature, host, _) = makeFeature(host: "follow.test", boardID: "7")
-        let found = try await feature.client.boards(matching: "")
+        let (feature, host, atlassian) = makeFeature(host: "follow.test", boardID: "7")
+        Self.serve(atlassian)
+        let found = try await feature.findBoards()
         #expect(found.map(\.name) == ["Web", "Ops"] && found[0].project == "WEB")
         await feature.follow(board: found[1])
         await feature.follow("kan-9")

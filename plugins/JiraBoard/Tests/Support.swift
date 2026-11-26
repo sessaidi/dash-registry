@@ -1,5 +1,6 @@
 import DashKit
 import Foundation
+import Ingestor
 import SwiftData
 import SwiftUI
 
@@ -90,7 +91,8 @@ final class FakeDashii: DashiiService {
     func complete(_ request: DashiiRequest) async throws -> String { "" }
 }
 
-/// Stands in for the `atlassian` plugin: a Basic-auth connection to `https://<host>`.
+/// Stands in for the `atlassian` plugin: a Basic-auth connection to `https://<host>` (for the
+/// user's writes), and the fetchers and readers Jira Board reads Jira through.
 @MainActor
 final class FakeAtlassian: Integration {
     let id = "atlassian"
@@ -113,23 +115,62 @@ final class FakeAtlassian: Integration {
     }
     var exports: JSONValue { ["site": .string("https://\(host)"), "email": "test@example.com", "accountName": "Test User"] }
 
-    /// Atlassian 1.7 and later: readers answering from `stored` (by reader name), and their fetchers.
+    /// Atlassian 1.8 and later: fetchers answering from `jira`, readers of what they stored (or of
+    /// `stored`, by reader name).
     var fetchesThenReads = true
+    /// What Jira answers a fetch (fetcher, input), as Atlassian stores it; nil is a 404.
+    var jira: (String, JSONValue) throws -> JSONValue? = { _, _ in nil }
     var stored: [String: JSONValue] = [:]
+    private var fetched: [String: JSONValue] = [:]
     private(set) var reads: [(reader: String, input: JSONValue)] = []
+    private(set) var fetches: [(fetcher: String, input: JSONValue)] = []
+    static let readers = ["jira.issue": "jira_issue", "jira.search": "jira_jql_search", "jira.board": "jira_board", "jira.boards": "jira_boards",
+                          "jira.development": "jira_issue_development"]
 
     var tools: [DashiiTool] {
         guard fetchesThenReads else { return [] }
-        return ["jira_issue", "jira_jql_search"].map { name in
+        return Self.readers.sorted { $0.key < $1.key }.map { fetcher, name in
             DashiiTool(name: name, description: name) { [weak self] input in
-                self?.reads.append((name, input))
-                return self?.stored[name] ?? ["fetched": false, "rows": []]
+                guard let self else { return nil }
+                reads.append((name, input))
+                if let data = fetched[fetcher + " " + input.queryKey] {
+                    return Ingestor.answer(data, Freshness(syncedAt: .now, maxAge: .seconds(600), refresh: nil))
+                }
+                return stored[name] ?? ["fetched": false, "rows": []]
             }
         }
     }
 
     var fetchers: [DataFetcher] {
-        fetchesThenReads ? ["jira.issue", "jira.search"].map { DataFetcher(name: $0, summary: $0) { _ in [:] } } : []
+        guard fetchesThenReads else { return [] }
+        return Self.readers.keys.sorted().map { fetcher in
+            DataFetcher(name: fetcher, summary: fetcher) { [weak self] input in
+                guard let self else { return [:] }
+                fetches.append((fetcher, input))
+                guard let data = try jira(fetcher, input) else { throw HTTPError(service: "Atlassian", status: 404, message: "Not Found") }
+                fetched[fetcher + " " + input.queryKey] = data
+                return ["stored": 1]
+            }
+        }
+    }
+
+    func fetched(_ fetcher: String) -> [JSONValue] { fetches.filter { $0.fetcher == fetcher }.map(\.input) }
+
+    /// Jira with boards (id: columns and issues) and a search answering by JQL.
+    func serve(boards: [Int: (columns: [(String, [String])], issues: [JSONValue])] = [:], boardList: [JSONValue] = [],
+               search: @escaping (String) throws -> [JSONValue]? = { _ in [] }) {
+        jira = { fetcher, input in
+            switch fetcher {
+            case "jira.board":
+                guard let board = input["board"]?.int.flatMap({ boards[$0] }) else { return nil }
+                return ["columns": .array(board.columns.map { ["name": .string($0.0), "status_ids": .array($0.1.map(JSONValue.string))] }),
+                        "sprints": [], "issues": .array(board.issues)]
+            case "jira.boards": return .array(boardList)
+            case "jira.search": return try search(input["jql"]?.string ?? "").map(JSONValue.array)
+            case "jira.development": return ["pull_requests": 0, "state": nil]
+            default: return nil
+            }
+        }
     }
 }
 
@@ -154,7 +195,7 @@ final class FakeHost: ExtensionContext, @unchecked Sendable {
 }
 
 /// A feature wired to a fake Atlassian on `host`, with its own preferences suite.
-/// The poller is cancelled before it runs, so tests drive `sync()` themselves. The feature holds
+/// The schedule is stopped before it runs, so tests drive `sync()` themselves. The feature holds
 /// the host weakly (as in Dash), so tests keep the returned host alive.
 @MainActor
 func makeFeature(host name: String, boardID: String = "", followJQL: String = "") -> (JiraBoardFeature, FakeHost, FakeAtlassian) {
@@ -169,7 +210,15 @@ func makeFeature(host name: String, boardID: String = "", followJQL: String = ""
     return (feature, host, atlassian)
 }
 
-/// A Jira issue as the REST API returns it (search, agile and issue endpoints share this shape).
+/// A Jira issue as Atlassian's readers give it (`jira_jql_search`, `jira_board`).
+func issueItem(_ key: String, summary: String = "Summary", statusID: String = "3", status: String = "In Progress",
+               category: String = "indeterminate", assignee: String? = "Maya Chen", updated: String = "2026-03-04T10:20:30.000+0000", id: String = "") -> JSONValue {
+    ["id": .string(id), "key": .string(key), "summary": .string(summary), "status": .string(status), "status_id": .string(statusID),
+     "status_category": .string(category), "type": "Story", "priority": "High", "assignee": assignee.map(JSONValue.string) ?? .null,
+     "labels": ["web", "q2"], "updated": .string(updated), "url": .string("https://acme.atlassian.net/browse/\(key)")]
+}
+
+/// A Jira issue as the REST API returns it (the issue sheet reads it whole).
 func issueJSON(_ key: String, summary: String = "Summary", statusID: String = "3", status: String = "In Progress",
                category: String = "indeterminate", assignee: String? = "Maya Chen", updated: String = "2026-03-04T10:20:30.000+0000") -> String {
     let assigneeJSON = assignee.map { #"{"displayName":"\#($0)"}"# } ?? "null"

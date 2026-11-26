@@ -7,7 +7,7 @@ import Testing
 struct JiraQueryTests {
     private func issue(_ key: String, _ summary: String, status: String, category: String, assignee: String?) throws -> JiraIssue {
         let json = try JSONValue.parse(Data(issueJSON(key, summary: summary, status: status, category: category, assignee: assignee).utf8))
-        return JiraIssue(JiraClient.Issue(json: json), url: URL(string: "https://acme.atlassian.net/browse/\(key)")!)
+        return JiraIssue(JiraClient.Issue(json: json), url: "https://acme.atlassian.net/browse/\(key)")
     }
 
     @Test func datasetAndWidgetQuery() async throws {

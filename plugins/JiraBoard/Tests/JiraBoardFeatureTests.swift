@@ -8,15 +8,9 @@ import Testing
 @MainActor
 @Suite("Jira Board feature")
 struct JiraBoardFeatureTests {
-    static let columns = #"{"columnConfig":{"columns":[{"name":"To Do","statuses":[{"id":"1"}]},{"name":"In Progress","statuses":[{"id":"3"}]}]}}"#
-
-    /// Board 7 (kanban) holds `board`; the follow JQL matches `followed`.
-    static func serve(_ host: String, board: [String], followed: [String]) {
-        StubProtocol.serve(host, routes: [
-            "GET /rest/agile/1.0/board/7/configuration": columns,
-            "GET /rest/agile/1.0/board/7/issue": issuesPage(board),
-            "POST /rest/api/3/search/jql": issuesPage(followed),
-        ])
+    /// Board 7 holds `board`; the follow JQL matches `followed`.
+    static func serve(_ atlassian: FakeAtlassian, board: [JSONValue], followed: [JSONValue]) {
+        atlassian.serve(boards: [7: ([("To Do", ["1"]), ("In Progress", ["3"])], board)]) { _ in followed }
     }
 
     static func stored(_ host: FakeHost) throws -> [String: JiraIssue] {
@@ -37,7 +31,8 @@ struct JiraBoardFeatureTests {
         #expect(feature.widgets.first?.preview != nil)
         #expect(feature.tools.map(\.name) == ["jira_list_issues", "jira_follow", "jira_get_issue", "jira_search", "jira_add_comment", "jira_transition_issue"])
         #expect(feature.tools.filter(\.requiresApproval).map(\.name) == ["jira_add_comment", "jira_transition_issue"])
-        #expect(feature.followJQL == JiraBoardFeature.defaultJQL && feature.pollMinutes == 5)
+        #expect(feature.fetchers.map(\.name) == ["jira.followed"])
+        #expect(feature.followJQL == JiraBoardFeature.defaultJQL && feature.schedule.items.map { feature.schedule.minutes($0) } == [5])
     }
 
     @Test func preferencesUseBuiltInKeys() throws {
@@ -46,15 +41,16 @@ struct JiraBoardFeatureTests {
         defaults.set(15, forKey: "jira-board.poll")
         defaults.set(try JSONEncoder().encode([JiraClient.Column(name: "Doing", statusIDs: ["3"])]), forKey: "jira-board.columns")
         let feature = JiraBoardFeature(defaults: defaults)
-        #expect(feature.boardID == "12" && feature.pollMinutes == 15 && feature.columns.map(\.name) == ["Doing"])
+        // "Refresh every" from before the schedule becomes its interval.
+        #expect(feature.boardID == "12" && feature.schedule.items.map { feature.schedule.minutes($0) } == [15] && feature.columns.map(\.name) == ["Doing"])
         feature.followJQL = "project = WEB"
         #expect(defaults.string(forKey: "jira-board.jql") == "project = WEB")
     }
 
     @Test func syncStoresBoardAndFollowed() async throws {
-        Self.serve("sync.test", board: [issueJSON("WEB-1", statusID: "1", status: "To Do", category: "new"), issueJSON("WEB-2")],
-                   followed: [issueJSON("WEB-2"), issueJSON("OPS-9")])
-        let (feature, host, _) = makeFeature(host: "sync.test", boardID: "7", followJQL: "assignee = currentUser()")
+        let (feature, host, atlassian) = makeFeature(host: "sync.test", boardID: "7", followJQL: "assignee = currentUser()")
+        Self.serve(atlassian, board: [issueItem("WEB-1", statusID: "1", status: "To Do", category: "new"), issueItem("WEB-2")],
+                   followed: [issueItem("WEB-2"), issueItem("OPS-9")])
         await feature.sync()
 
         #expect(feature.lastError == nil && feature.lastSync != nil)
@@ -73,12 +69,12 @@ struct JiraBoardFeatureTests {
     }
 
     @Test func resyncEmitsMovesAndDropsStale() async throws {
-        Self.serve("resync.test", board: [issueJSON("WEB-1"), issueJSON("WEB-2")], followed: [issueJSON("WEB-2")])
-        let (feature, host, _) = makeFeature(host: "resync.test", boardID: "7", followJQL: "x")
+        let (feature, host, atlassian) = makeFeature(host: "resync.test", boardID: "7", followJQL: "x")
+        Self.serve(atlassian, board: [issueItem("WEB-1"), issueItem("WEB-2")], followed: [issueItem("WEB-2")])
         await feature.sync()
 
-        Self.serve("resync.test", board: [issueJSON("WEB-2", statusID: "10002", status: "Code Review")],
-                   followed: [issueJSON("WEB-2", statusID: "10002", status: "Code Review")])
+        Self.serve(atlassian, board: [issueItem("WEB-2", statusID: "10002", status: "Code Review")],
+                   followed: [issueItem("WEB-2", statusID: "10002", status: "Code Review")])
         await feature.sync()
 
         let issues = try Self.stored(host)
@@ -91,11 +87,35 @@ struct JiraBoardFeatureTests {
     }
 
     @Test func syncRecordsErrors() async throws {
-        StubProtocol.serve("broken.test") { _ in (401, Data(#"{"message":"Unauthorized"}"#.utf8)) }
-        let (feature, host, _) = makeFeature(host: "broken.test", boardID: "7")
+        let (feature, host, atlassian) = makeFeature(host: "broken.test", boardID: "7")
+        atlassian.jira = { _, _ in throw HTTPError(service: "Atlassian", status: 401, message: "Unauthorized") }
         await feature.sync()
-        #expect(feature.lastError == "Jira rejected the credentials (401). Check the token in Settings.")
+        #expect(feature.lastError?.contains("401") == true)
         await #expect(throws: ToolError.self) { try await feature.prepare(host: host) }
+        await #expect(throws: ToolError.self) { _ = try await feature.fetchers[0].fetch([:]) }
+    }
+
+    @Test func syncReadsJiraThroughAtlassianOnTheSchedule() async throws {
+        let (feature, host, atlassian) = makeFeature(host: "schedule.test", boardID: "7", followJQL: "assignee = currentUser()")
+        defer { withExtendedLifetime(host) {} }
+        Self.serve(atlassian, board: [issueItem("WEB-1")], followed: [issueItem("OPS-9")])
+        feature.followedKeys = ["KAN-9"]
+        await feature.schedule.runNow("sync")
+        #expect(feature.schedule.status["sync"]?.fetched == 1 && feature.schedule.status["sync"]?.error == nil)
+        #expect(atlassian.fetched("jira.board") == [["board": 7]])
+        #expect(atlassian.fetched("jira.search") == [["jql": "assignee = currentUser()", "limit": 200], ["jql": "key in (KAN-9)", "limit": 200]])
+        #expect(try Self.stored(host).keys.sorted() == ["OPS-9", "WEB-1"])
+        // Jira Board makes no request of its own.
+        #expect(StubProtocol.requests("schedule.test").isEmpty)
+
+        atlassian.connected = false
+        await feature.schedule.runNow("sync")
+        #expect(feature.schedule.status["sync"]?.error == "Connect Atlassian first (Settings › Atlassian).")
+        // An Atlassian from before 1.8 has no board fetcher.
+        atlassian.connected = true
+        atlassian.fetchesThenReads = false
+        await feature.sync()
+        #expect(feature.lastError == "Update the Atlassian plugin (1.8 or later): Jira Board reads Jira through it.")
     }
 
     @Test func readersNeedAnAtlassianThatFetchesThenReads() async throws {
@@ -116,9 +136,9 @@ struct JiraBoardFeatureTests {
     }
 
     @Test func listIssuesFiltersCache() async throws {
-        Self.serve("list.test", board: [issueJSON("WEB-1", statusID: "1", status: "To Do", category: "new"), issueJSON("WEB-2")],
-                   followed: [issueJSON("OPS-9", status: "in progress")])
-        let (feature, host, _) = makeFeature(host: "list.test", boardID: "7", followJQL: "x")
+        let (feature, host, atlassian) = makeFeature(host: "list.test", boardID: "7", followJQL: "x")
+        Self.serve(atlassian, board: [issueItem("WEB-1", statusID: "1", status: "To Do", category: "new"), issueItem("WEB-2")],
+                   followed: [issueItem("OPS-9", status: "in progress")])
         defer { withExtendedLifetime(host) {} }
         await feature.sync()
         let list = try tool(feature, "jira_list_issues")
@@ -156,8 +176,8 @@ struct JiraBoardFeatureTests {
     }
 
     @Test func followAnswersAtOnceAndSyncsInTheBackground() async throws {
-        Self.serve("follow-tool.test", board: [], followed: [issueJSON("KAN-9")])
-        let (feature, host, _) = makeFeature(host: "follow-tool.test")
+        let (feature, host, atlassian) = makeFeature(host: "follow-tool.test")
+        Self.serve(atlassian, board: [], followed: [issueItem("KAN-9")])
         defer { withExtendedLifetime(host) {} }
         #expect(try await tool(feature, "jira_follow").run(["key": "kan-9"]) == ["key": "KAN-9", "following": true])
         #expect(feature.followedKeys == ["KAN-9"])
@@ -168,8 +188,8 @@ struct JiraBoardFeatureTests {
     // MARK: No network for Dashii and agents
 
     @Test func noToolDashiiGetsCallsJira() async throws {
-        Self.serve("sentinel.test", board: [issueJSON("WEB-1")], followed: [])
         let (feature, host, atlassian) = makeFeature(host: "sentinel.test", boardID: "7")
+        Self.serve(atlassian, board: [issueItem("WEB-1")], followed: [])
         defer { withExtendedLifetime(host) {} }
         await feature.sync()
         atlassian.stored = ["jira_issue": ["key": "WEB-1", "stale": false]]
@@ -239,8 +259,8 @@ struct JiraBoardFeatureTests {
     }
 
     @Test func widgetSnapshotAndPreviewSamples() async throws {
-        Self.serve("widget.test", board: [issueJSON("WEB-1")], followed: [issueJSON("OPS-2")])
-        let (feature, host, _) = makeFeature(host: "widget.test", boardID: "7", followJQL: "x")
+        let (feature, host, atlassian) = makeFeature(host: "widget.test", boardID: "7", followJQL: "x")
+        Self.serve(atlassian, board: [issueItem("WEB-1")], followed: [issueItem("OPS-2")])
         await feature.sync()
         let context = WidgetContext(widgetID: UUID(), host: host)
         let board = await JiraBoardWidget.snapshot(config: JiraBoardWidget.Config(mode: "board", hideDone: false), context: context)

@@ -1,12 +1,14 @@
 import DashKit
 import DashKitUI
 import Foundation
+import Ingestor
 import Observation
 import SwiftData
 import SwiftUI
 
-/// Layer 2 on Jira: your board and followed issues, synced into SwiftData,
-/// plus Dashii tools to list and follow them and to read what the Atlassian integration fetched.
+/// Layer 2 on Jira: your board and followed issues, synced into SwiftData through the Atlassian
+/// integration's fetchers on a schedule, plus Dashii tools to list and follow them and to read
+/// what the Atlassian integration fetched.
 @MainActor
 @Observable
 final class JiraBoardFeature: DashExtension {
@@ -36,7 +38,8 @@ final class JiraBoardFeature: DashExtension {
         set { boards = Int(newValue.trimmingCharacters(in: .whitespaces)).map { [Board(id: $0, name: "Board \($0)")] } ?? [] }
     }
     var followJQL: String { didSet { defaults.set(followJQL, forKey: "jira-board.jql") } }
-    var pollMinutes: Int { didSet { defaults.set(pollMinutes, forKey: "jira-board.poll") } }
+    /// When the boards and followed tickets are synced (Settings › Jira Board).
+    let schedule: IngestSchedule
 
     /// The first board's columns.
     var columns: [JiraClient.Column] { boards.first?.columns ?? [] }
@@ -46,7 +49,6 @@ final class JiraBoardFeature: DashExtension {
     private(set) var isSyncing = false
 
     @ObservationIgnored private(set) weak var host: (any ExtensionContext)?
-    @ObservationIgnored private var poller: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
 
     /// Empty: only the tickets followed by hand show. Assignees change while a ticket is still
@@ -68,7 +70,12 @@ final class JiraBoardFeature: DashExtension {
         followedKeys = defaults.stringArray(forKey: "jira-board.keys") ?? []
         autoUnfollow = defaults.object(forKey: "jira-board.autoUnfollow") as? Bool ?? true
         followJQL = defaults.string(forKey: "jira-board.jql") ?? Self.defaultJQL
-        pollMinutes = defaults.object(forKey: "jira-board.poll") as? Int ?? 5
+        schedule = IngestSchedule(prefix: "jira-board", defaults: defaults)
+        // Before the schedule, "Refresh every" was kept under jira-board.poll.
+        schedule.items = [IngestSyncItem(id: "sync", title: "Boards and followed tickets",
+                                         detail: "Each followed board's columns and issues, and the tickets you follow, through Atlassian.",
+                                         fetcher: Self.syncFetcher, defaultMinutes: defaults.object(forKey: "jira-board.poll") as? Int ?? 5)]
+        schedule.blocked = { [weak self] in self?.syncBlocked }
     }
 
     var models: [any PersistentModel.Type] { [JiraIssue.self] }
@@ -93,22 +100,22 @@ final class JiraBoardFeature: DashExtension {
 
     func start(host: any ExtensionContext) {
         self.host = host
-        poller?.cancel()
-        poller = Task { [weak self] in
-            while !Task.isCancelled {
-                await self?.sync()
-                try? await Task.sleep(for: .seconds(Double(max(self?.pollMinutes ?? 5, 1)) * 60))
-            }
-        }
+        schedule.start(host: host)
     }
 
     func stop() {
-        poller?.cancel()
-        poller = nil
+        schedule.stop()
     }
 
+    /// Why the schedule can't sync now.
+    var syncBlocked: String? {
+        guard let atlassian else { return "Install the Atlassian integration first." }
+        return atlassian.connection == nil ? "Connect Atlassian first (Settings › Atlassian)." : nil
+    }
+
+    /// Syncs the boards and followed tickets, through Atlassian's fetchers: what the schedule runs.
     func sync() async {
-        guard let host, !isSyncing, let client = try? client else { return }
+        guard let host, !isSyncing, atlassian?.connection != nil else { return }
         isSyncing = true
         defer { isSyncing = false }
         do {
@@ -116,14 +123,15 @@ final class JiraBoardFeature: DashExtension {
             var onBoards: [Int: [JiraClient.Issue]] = [:]
             for index in refreshed.indices {
                 let id = refreshed[index].id
-                refreshed[index].columns = try await client.boardColumns(id)
-                onBoards[id] = try await client.boardIssues(id)
+                let board = try await fromAtlassian("board", ["board": .number(Double(id))])
+                refreshed[index].columns = (board["columns"]?.array ?? []).map(JiraClient.Column.init(item:))
+                onBoards[id] = (board["issues"]?.array ?? []).map(JiraClient.Issue.init(item:))
             }
             if refreshed != boards { boards = refreshed }
-            let followed = followJQL.isEmpty ? [] : try await client.search(followJQL)
-            var pinned = try await pinnedIssues(client)
-            pinned = await unfollowFinished(pinned, client: client)
-            upsert(boards: onBoards, followed: followed, pinned: pinned, client: client, context: host.context)
+            let followed = followJQL.isEmpty ? [] : try await search(followJQL)
+            var pinned = try await pinnedIssues()
+            pinned = await unfollowFinished(pinned)
+            upsert(boards: onBoards, followed: followed, pinned: pinned, context: host.context)
             lastSync = .now
             lastError = nil
         } catch {
@@ -133,18 +141,18 @@ final class JiraBoardFeature: DashExtension {
 
     /// Stops following tickets that are done and whose pull requests are merged (or that have
     /// none linked); a ticket done with a PR still open stays. Returns the ones still followed.
-    func unfollowFinished(_ pinned: [JiraClient.Issue], client: JiraClient) async -> [JiraClient.Issue] {
+    func unfollowFinished(_ pinned: [JiraClient.Issue]) async -> [JiraClient.Issue] {
         guard autoUnfollow else { return pinned }
         var kept: [JiraClient.Issue] = []
         for issue in pinned {
             guard issue.statusCategory == "done", !issue.id.isEmpty,
-                  let pulls = try? await client.pullRequests(issueID: issue.id), Self.isFinished(pulls) else {
+                  let pulls = try? await pullRequests(issueID: issue.id), Self.isFinished(pulls) else {
                 kept.append(issue)
                 continue
             }
             followedKeys.removeAll { $0 == issue.key }
             _ = host?.emit("jira.unfollowed", from: self, title: "Stopped following \(issue.key)",
-                       detail: pulls.count == 0 ? "Done" : "Done and its PR merged", link: client.browseURL(issue.key).absoluteString, importance: .info)
+                       detail: pulls.count == 0 ? "Done" : "Done and its PR merged", link: browseURL(issue.key), importance: .info)
         }
         return kept
     }
@@ -156,16 +164,15 @@ final class JiraBoardFeature: DashExtension {
 
     /// The tickets followed by key. One query for all of them; if Jira rejects it (a key that
     /// no longer exists fails the whole JQL), one query per key, skipping the missing ones.
-    private func pinnedIssues(_ client: JiraClient) async throws -> [JiraClient.Issue] {
+    private func pinnedIssues() async throws -> [JiraClient.Issue] {
         guard !followedKeys.isEmpty else { return [] }
-        if let all = try? await client.search("key in (\(followedKeys.joined(separator: ",")))") { return all }
+        if let all = try? await search("key in (\(followedKeys.joined(separator: ",")))") { return all }
         var found: [JiraClient.Issue] = []
-        for key in followedKeys { found += (try? await client.search("key = \(key)")) ?? [] }
+        for key in followedKeys { found += (try? await search("key = \(key)")) ?? [] }
         return found
     }
 
-    private func upsert(boards onBoards: [Int: [JiraClient.Issue]], followed: [JiraClient.Issue], pinned: [JiraClient.Issue],
-                        client: JiraClient, context: ModelContext) {
+    private func upsert(boards onBoards: [Int: [JiraClient.Issue]], followed: [JiraClient.Issue], pinned: [JiraClient.Issue], context: ModelContext) {
         let existing = Dictionary(
             ((try? context.fetch(FetchDescriptor<JiraIssue>())) ?? []).map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         let board = onBoards.keys.sorted().flatMap { onBoards[$0] ?? [] }
@@ -174,7 +181,7 @@ final class JiraBoardFeature: DashExtension {
         let followedKeys = Set(followed.map(\.key)).union(pinnedKeys)
         for issue in board + followed + pinned {
             let record = existing[issue.key] ?? {
-                let record = JiraIssue(issue, url: client.browseURL(issue.key))
+                let record = JiraIssue(issue, url: browseURL(issue.key))
                 context.insert(record)
                 return record
             }()
@@ -217,9 +224,9 @@ final class JiraBoardFeature: DashExtension {
     }
 
     /// Syncs now, outside the caller's task: a Dashii tool answers at once and never goes online
-    /// itself; the sync is the feature's own job, as when the poller runs it.
+    /// itself; the sync is the schedule's job.
     func syncInBackground() {
-        Task.detached { [weak self] in await self?.sync() }
+        Task.detached { [weak self] in await self?.schedule.runNow("sync") }
     }
 
     static func isIssueKey(_ text: String) -> Bool {

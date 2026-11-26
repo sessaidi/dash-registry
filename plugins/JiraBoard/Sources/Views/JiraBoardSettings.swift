@@ -1,5 +1,6 @@
 import DashKit
 import DashKitUI
+import Ingestor
 import SwiftUI
 
 struct JiraBoardSettings: View {
@@ -69,19 +70,8 @@ struct JiraBoardSettings: View {
             }
             Section("Query") {
                 TextField("Also follow issues matching (JQL)", text: $jira.followJQL, axis: .vertical)
-                Stepper("Refresh every \(jira.pollMinutes) min", value: $jira.pollMinutes, in: 1...60)
             }
-            Section {
-                HStack {
-                    if let error = jira.lastError {
-                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-                    } else if let lastSync = jira.lastSync {
-                        Text("Synced \(lastSync.relative)").foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("Sync Now") { Task { await jira.sync() } }.disabled(jira.isSyncing)
-                }
-            }
+            IngestScheduleSection(jira.schedule, footer: "While Dash runs, the board syncs on this cycle through the Atlassian integration, which fetches from Jira and keeps what it fetched.")
         }
     }
 
@@ -89,7 +79,7 @@ struct JiraBoardSettings: View {
         searching = true
         searchError = nil
         Task {
-            do { found = try await jira.client.boards(matching: boardQuery.trimmingCharacters(in: .whitespaces)) }
+            do { found = try await jira.findBoards(matching: boardQuery.trimmingCharacters(in: .whitespaces)) }
             catch { searchError = error.localizedDescription }
             searching = false
         }

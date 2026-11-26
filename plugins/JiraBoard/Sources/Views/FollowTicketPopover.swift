@@ -70,7 +70,7 @@ struct FollowTicketPopover: View {
         }
         .padding(16)
         .frame(width: 480)
-        .task { recent = (try? await jira.client.search(Self.recentJQL, limit: 20)) ?? [] }
+        .task { recent = (try? await jira.search(Self.recentJQL, limit: 20)) ?? [] }
         .task(id: query) {
             // Words search Jira after a pause; keys and links follow directly.
             guard directKey == nil, query.trimmingCharacters(in: .whitespaces).count >= 3 else { results = []; return }
@@ -108,7 +108,7 @@ struct FollowTicketPopover: View {
         searching = true
         error = nil
         do {
-            results = try await jira.client.search("text ~ \"\(words)\" ORDER BY updated DESC", limit: 15)
+            results = try await jira.search("text ~ \"\(words)\" ORDER BY updated DESC", limit: 15)
         } catch {
             self.error = error.localizedDescription
         }

@@ -499,7 +499,7 @@ struct JiraIssueSheet: View {
             if me.isEmpty { me = (try? await client.myAccountID()) ?? "" }
             let read = try? await client.reactions(commentIDs: loaded.comments.map(\.id))
             let moves = (try? await client.transitions(key)) ?? []
-            let prs = loaded.issue.id.isEmpty ? nil : try? await client.pullRequests(issueID: loaded.issue.id)
+            let prs = loaded.issue.id.isEmpty ? nil : try? await jira?.pullRequests(issueID: loaded.issue.id)
             let trees = await ticketWorktrees(key)
             guard current else { return }
             worktrees = trees

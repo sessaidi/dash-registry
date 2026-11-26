@@ -1,7 +1,9 @@
 import DashKit
 import Foundation
 
-/// Jira Cloud REST client over the `atlassian` integration's connection.
+/// Jira Cloud REST client over the `atlassian` integration's connection, for what the user does
+/// (comment, move, react) and the issue sheet's full view. Everything else is read through the
+/// Atlassian integration's fetchers (`JiraBoardFeature.fromAtlassian`).
 struct JiraClient: Sendable {
     let connection: IntegrationConnection
     var site: URL { connection.baseURL }
@@ -9,8 +11,6 @@ struct JiraClient: Sendable {
     init(connection: IntegrationConnection) {
         self.connection = connection
     }
-
-    static let issueFields = ["summary", "status", "assignee", "reporter", "priority", "issuetype", "updated", "labels", "parent"]
 
     struct Issue: Sendable, Equatable {
         /// Jira's numeric id (the development panel is looked up by it).
@@ -40,6 +40,21 @@ struct JiraClient: Sendable {
             updated = ISO8601DateFormatter.date(fields["updated"]?.string)
             labels = fields["labels"]?.array?.compactMap(\.string) ?? []
         }
+
+        /// An issue as the Atlassian integration's readers give it (`jira_jql_search`, `jira_board`).
+        init(item: JSONValue) {
+            id = item["id"]?.string ?? ""
+            key = item["key"]?.string ?? ""
+            summary = item["summary"]?.string ?? ""
+            statusID = item["status_id"]?.string ?? ""
+            statusName = item["status"]?.string ?? ""
+            statusCategory = item["status_category"]?.string ?? ""
+            assignee = item["assignee"]?.string
+            priority = item["priority"]?.string
+            issueType = item["type"]?.string
+            updated = ISO8601DateFormatter.date(item["updated"]?.string)
+            labels = item["labels"]?.array?.compactMap(\.string) ?? []
+        }
     }
 
     struct Column: Sendable, Hashable, Codable {
@@ -59,80 +74,13 @@ struct JiraClient: Sendable {
         return data.isEmpty ? .null : try JSONValue.parse(data)
     }
 
-    /// The issue's linked pull requests from Jira's development panel (GitHub/GitLab apps):
-    /// how many, and the overall state (OPEN, MERGED, DECLINED). Read-only.
-    func pullRequests(issueID: String) async throws -> (count: Int, state: String?) {
-        let summary = try await send("rest/dev-status/latest/issue/summary", query: [URLQueryItem(name: "issueId", value: issueID)])
-        let overall = summary["summary"]?["pullrequest"]?["overall"]
-        return (overall?["count"]?.int ?? 0, overall?["state"]?.string)
-    }
-
     func browseURL(_ key: String) -> URL { site.appending(path: "browse/\(key)") }
-
-    /// Enhanced JQL search, following `nextPageToken` up to `limit` issues.
-    func search(_ jql: String, limit: Int = 200) async throws -> [Issue] {
-        var issues: [Issue] = []
-        var token: String?
-        repeat {
-            var body: [String: JSONValue] = [
-                "jql": .string(jql), "maxResults": .number(Double(min(100, limit - issues.count))),
-                "fields": .array(Self.issueFields.map { .string($0) }),
-            ]
-            if let token { body["nextPageToken"] = .string(token) }
-            let page = try await send("rest/api/3/search/jql", method: "POST", body: .object(body))
-            issues += page["issues"]?.array?.map(Issue.init) ?? []
-            token = page["nextPageToken"]?.string
-        } while token != nil && issues.count < limit
-        return Array(issues.prefix(limit))
-    }
 
     struct BoardInfo: Sendable, Hashable, Identifiable {
         let id: Int
         let name: String
         let type: String
         let project: String
-    }
-
-    /// Boards the user can see, optionally filtered by name.
-    func boards(matching name: String = "") async throws -> [BoardInfo] {
-        var query = [URLQueryItem(name: "maxResults", value: "50")]
-        if !name.isEmpty { query.append(URLQueryItem(name: "name", value: name)) }
-        let page = try await send("rest/agile/1.0/board", query: query)
-        return page["values"]?.array?.compactMap { board in
-            guard let id = board["id"]?.int else { return nil }
-            return BoardInfo(id: id, name: board["name"]?.string ?? "Board \(id)", type: board["type"]?.string ?? "",
-                             project: board["location"]?["projectKey"]?.string ?? "")
-        } ?? []
-    }
-
-    func boardColumns(_ boardID: Int) async throws -> [Column] {
-        let configuration = try await send("rest/agile/1.0/board/\(boardID)/configuration")
-        return configuration["columnConfig"]?["columns"]?.array?.map { column in
-            Column(
-                name: column["name"]?.string ?? "",
-                statusIDs: column["statuses"]?.array?.compactMap { $0["id"]?.string } ?? [])
-        } ?? []
-    }
-
-    /// Issues in the board's active sprint (scrum), or its open/recent issues (kanban).
-    func boardIssues(_ boardID: Int) async throws -> [Issue] {
-        let fields = URLQueryItem(name: "fields", value: Self.issueFields.joined(separator: ","))
-        let sprints = try? await send("rest/agile/1.0/board/\(boardID)/sprint", query: [URLQueryItem(name: "state", value: "active")])
-        if let sprintIDs = sprints?["values"]?.array?.compactMap({ $0["id"]?.int }), !sprintIDs.isEmpty {
-            var issues: [Issue] = []
-            for sprint in sprintIDs {
-                let page = try await send(
-                    "rest/agile/1.0/board/\(boardID)/sprint/\(sprint)/issue",
-                    query: [URLQueryItem(name: "maxResults", value: "200"), fields])
-                issues += page["issues"]?.array?.map(Issue.init) ?? []
-            }
-            return issues
-        }
-        let page = try await send(
-            "rest/agile/1.0/board/\(boardID)/issue",
-            query: [URLQueryItem(name: "jql", value: "statusCategory != Done OR resolved >= -14d"),
-                    URLQueryItem(name: "maxResults", value: "200"), fields])
-        return page["issues"]?.array?.map(Issue.init) ?? []
     }
 
     /// The raw issue with every field and the site's field names (`names`).
@@ -280,5 +228,20 @@ struct JiraClient: Sendable {
         }
         walk(node)
         return output.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+extension JiraClient.Column {
+    /// A column as `jira_board` gives it.
+    init(item: JSONValue) {
+        self.init(name: item["name"]?.string ?? "", statusIDs: item["status_ids"]?.array?.compactMap(\.string) ?? [])
+    }
+}
+
+extension JiraClient.BoardInfo {
+    /// A board as `jira_boards` gives it.
+    init?(item: JSONValue) {
+        guard let id = item["id"]?.int else { return nil }
+        self.init(id: id, name: item["name"]?.string ?? "Board \(id)", type: item["type"]?.string ?? "", project: item["project"]?.string ?? "")
     }
 }
