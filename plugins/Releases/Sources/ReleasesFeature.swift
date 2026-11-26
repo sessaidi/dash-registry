@@ -1,13 +1,16 @@
 import DashKit
 import DashKitUI
 import Foundation
+import Ingestor
 import Observation
 import SwiftUI
 
 /// Release timelines read from git tags: in a local checkout with git, or, for a repository from
 /// the GitHub or GitLab integration without a checkout, from the mirror the integration keeps in
-/// Dash (online is the source of truth; the mirror is refreshed from it). Which release each train
-/// had live when, what each one brought, and launches or incidents around them.
+/// Dash. The integration fetches the tags on this feature's schedule (each repository on its own
+/// interval) and the timeline is read again when they land; Releases sends no request itself.
+/// Which release each train had live when, what each one brought, and launches or incidents
+/// around them.
 @MainActor
 @Observable
 final class ReleasesFeature: DashExtension {
@@ -19,7 +22,7 @@ final class ReleasesFeature: DashExtension {
         summary: "A release timeline from your repositories' git tags: trains, builds, hotfixes, what each release shipped and what was live when.",
         category: .sourceControl, tags: ["git", "releases", "timeline"], minimumDashKit: "2.4.0")
 
-    /// How often the poller looks for repositories due a refresh (each has its own interval).
+    /// How often the poller looks for local checkouts due a refresh (each has its own interval).
     static let tick: Duration = .seconds(60)
     /// A local checkout's timeline younger than this answers tools without asking git again.
     static let freshness: TimeInterval = 120
@@ -28,6 +31,7 @@ final class ReleasesFeature: DashExtension {
     var repositories: [RepositoryConfig] {
         didSet {
             save(repositories, "repositories")
+            schedule.items = syncItems
             let ids = Set(repositories.map(\.id))
             timelines = timelines.filter { ids.contains($0.key) }
             errors = errors.filter { ids.contains($0.key) }
@@ -45,6 +49,9 @@ final class ReleasesFeature: DashExtension {
 
     @ObservationIgnored private(set) weak var host: (any ExtensionContext)?
     @ObservationIgnored private var poller: Task<Void, Never>?
+    @ObservationIgnored private var observer: (any NSObjectProtocol)?
+    /// Keeps remote repositories' tags fetched through their integration (`github.tags`, `gitlab.tags`).
+    let schedule: IngestSchedule
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored let loader: ReleaseLoader
     /// Overridable "now", for tests.
@@ -61,6 +68,17 @@ final class ReleasesFeature: DashExtension {
             return repository
         }
         timelineEvents = Self.load([ReleaseEvent].self, "events", defaults) ?? []
+        schedule = IngestSchedule(prefix: "releases", defaults: defaults)
+        schedule.items = syncItems
+    }
+
+    /// One item per remote repository: its integration's tags fetcher, on the repository's interval.
+    var syncItems: [IngestSyncItem] {
+        repositories.compactMap { repository in
+            guard repository.isRemote, let service = repository.service, let slug = repository.slug else { return nil }
+            return IngestSyncItem(id: repository.id, title: repository.name, detail: "Tags, through the \(service == "gitlab" ? "GitLab" : "GitHub") integration.",
+                                  fetcher: service + ".tags", defaultMinutes: repository.refreshMinutes ?? 10) { [["repo": .string(slug)]] }
+        }
     }
 
     /// Shows `timeline` without reading git: the widget gallery's sample data.
@@ -86,11 +104,27 @@ final class ReleasesFeature: DashExtension {
                 try? await Task.sleep(for: Self.tick)
             }
         }
+        schedule.start(host: host)
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = NotificationCenter.default.addObserver(forName: IngestNotification.name, object: nil, queue: .main) { [weak self] note in
+            guard (note.userInfo?["fetcher"] as? String)?.hasSuffix(".tags") == true, let scope = note.userInfo?["scope"] as? String else { return }
+            MainActor.assumeIsolated { self?.tagsLanded(scope) }
+        }
     }
 
     func stop() {
         poller?.cancel()
         poller = nil
+        schedule.stop()
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+    }
+
+    /// An integration stored a repository's tags: read its timeline again from the mirror.
+    func tagsLanded(_ scope: String) {
+        for repository in repositories where repository.source == scope {
+            Task { await reload(repository) }
+        }
     }
 
     // MARK: Loading
@@ -104,16 +138,20 @@ final class ReleasesFeature: DashExtension {
         lastRefresh = now()
     }
 
-    /// Reloads the repositories whose refresh interval has passed.
+    /// Reads again the local checkouts whose refresh interval has passed, and the remote
+    /// repositories never read yet whose tags are already stored. The schedule fetches the rest.
     func refreshDue() async {
         for repository in repositories where now().timeIntervalSince(attempted[repository.id] ?? .distantPast) >= repository.refreshInterval {
+            if repository.isRemote, attempted[repository.id] != nil || host?.synced.lastSynced(kind: SyncedReleaseSource.tagKind, scope: repository.source ?? "") == nil {
+                continue
+            }
             await reload(repository)
         }
         lastRefresh = now()
     }
 
-    /// A remote repository is synced from its service when its mirror is older than its refresh
-    /// interval, or always with `force`.
+    /// A remote repository's tags are fetched through its integration when the mirror has none,
+    /// or with `force`; otherwise it's read from the mirror as the schedule keeps it.
     private func reload(_ repository: RepositoryConfig, force: Bool = false) async {
         guard !loading.contains(repository.id) else { return }
         loading.insert(repository.id)
@@ -263,13 +301,12 @@ final class ReleasesFeature: DashExtension {
         return try await syncTool(integration, service, tool).run(input)
     }
 
-    /// Tags from the mirror, synced through the integration first when they're missing, older than
-    /// the repository's refresh interval, or `force` is set.
+    /// Tags from the mirror, fetched through the integration first when they're missing or `force` is set.
     func syncedSource(_ repository: RepositoryConfig, force: Bool = false) async throws -> SyncedReleaseSource {
         guard let service = repository.service, let slug = repository.slug, let host else { throw ToolError("Releases isn't started.") }
         let scope = repository.source ?? ""
         let synced = host.synced.lastSynced(kind: SyncedReleaseSource.tagKind, scope: scope)
-        if force || synced == nil || now().timeIntervalSince(synced ?? .distantPast) >= repository.refreshInterval - 5 {
+        if force || synced == nil {
             _ = try await mirror(service, "tags", tool: "sync_tags", ["repo": .string(slug)])
         }
         let (tags, onBase) = SyncedReleaseSource.tags(host.synced.records(kind: SyncedReleaseSource.tagKind, scope: scope))

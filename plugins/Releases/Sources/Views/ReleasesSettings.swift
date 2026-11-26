@@ -48,7 +48,7 @@ struct ReleasesSettingsView: View {
             } header: {
                 Text("Repositories")
             } footer: {
-                Text("A local checkout is read with read-only git commands; a repository from GitHub or GitLab without one is read from the mirror its integration keeps in Dash (reads only). Each is checked for changes on its own interval (10 minutes by default). Tags matching the pattern are grouped into releases (builds .01, .02…) and trains (-eu, -us…). A build whose commit isn't on the base branch is a hotfix.")
+                Text("A local checkout is read with read-only git commands; a repository from GitHub or GitLab without one is read from the mirror its integration keeps in Dash (reads only). Each is checked for changes on its own interval (10 minutes by default); for one from GitHub or GitLab, its integration fetches the tags on that interval and the timeline is read again when they land. Tags matching the pattern are grouped into releases (builds .01, .02…) and trains (-eu, -us…). A build whose commit isn't on the base branch is a hotfix.")
             }
             Section {
                 ForEach(feature.timelineEvents.sorted { $0.date > $1.date }) { event in

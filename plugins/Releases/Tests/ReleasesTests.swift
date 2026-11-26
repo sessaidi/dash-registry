@@ -2,6 +2,7 @@ import AppKit
 import DashKit
 import DashKitTesting
 import Foundation
+import Ingestor
 import SwiftUI
 import Testing
 
@@ -355,6 +356,35 @@ struct FeatureTests {
         await #expect(throws: ToolError.self) { try await host.fetch("releases.timeline", ["repo": "other"]) }
     }
 
+    @Test func theScheduleFetchesRemoteTagsAndTheTimelineFollows() async throws {
+        let github = FakeGitHub()
+        let feature = makeFeature()
+        feature.now = { TempRepo.day(40) }
+        let host = try TestHost([github, feature])
+        github.hostStore = host.synced
+        var repository = RepositoryConfig(name: "api", path: "")
+        repository.source = "github:acme/api"
+        repository.refreshMinutes = 30
+        feature.repositories = [repository, RepositoryConfig(name: "web", path: "/tmp")]
+        feature.start(host: host)
+        feature.schedule.stop()
+        defer { feature.stop() }
+        // One item per remote repository, on its own interval; local checkouts are read with git.
+        let item = try #require(feature.schedule.items.first)
+        #expect(feature.schedule.items.map(\.fetcher) == ["github.tags"] && feature.schedule.minutes(item) == 30)
+
+        // The poller's first pass finds no tags stored and leaves the remote repository to the schedule.
+        for _ in 0..<100 where feature.lastRefresh == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(feature.timelines[repository.id] == nil && github.calls.isEmpty)
+
+        await feature.schedule.runNow(repository.id)
+        #expect(feature.schedule.status[repository.id]?.fetched == 1)
+        // The tags landed: the timeline is read again from the mirror, without asking for them again.
+        for _ in 0..<100 where feature.timelines[repository.id] == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(feature.timelines[repository.id]?.releases.count == 3)
+        #expect(github.calls.filter { $0 == "github.tags" }.count == 1)
+    }
+
     @Test func searchesParseDates() {
         let now = TempRepo.day(300) // 2026-11-01
         let utc = { () -> Calendar in var calendar = Calendar(identifier: .gregorian); calendar.timeZone = .gmt; return calendar }()
@@ -531,6 +561,7 @@ final class FakeGitHub: Integration {
         return [
             DataFetcher(name: "github.tags", summary: "") { [weak self] _ in
                 self?.writeTags("github.tags")
+                IngestNotification.post(fetcher: "github.tags", kind: "git.tag", scope: "github:acme/api", key: "")
                 return ["stored": 3]
             },
             DataFetcher(name: "github.range", summary: "") { [weak self] input in
