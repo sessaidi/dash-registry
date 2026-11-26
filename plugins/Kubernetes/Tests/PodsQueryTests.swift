@@ -12,6 +12,7 @@ struct PodsQueryTests {
         let host = FakeHost([k8s, pods])
         StubProtocol.serve("query.test", json: PodsFeatureTests.list([("web", "running"), ("worker", "CrashLoopBackOff")]))
         k8s.start(host: host)
+        k8s.schedule.stop()
         pods.start(host: host)
         defer { pods.stop() }
         await pods.refresh()

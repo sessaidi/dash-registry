@@ -60,6 +60,7 @@ struct IntegrationTests {
 
         let host = FakeHost([k8s, FakeGCP()])
         k8s.start(host: host)
+        k8s.schedule.stop()
         #expect(k8s.isConnected)
         StubProtocol.serve("gke.test", json: #"{"gitVersion":"v1.30.5-gke.1"}"#)
         await k8s.verify()

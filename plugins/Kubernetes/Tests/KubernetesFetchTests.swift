@@ -73,6 +73,7 @@ struct KubernetesFetchTests {
         k8s = try makeIntegration(singleContext(host: stub, user: ["token: t0ken"], namespace: "team-a"))
         dash = try TestHost([k8s])
         dash.start([k8s])
+        k8s.schedule.stop()
     }
 
     func serve(_ routes: [String: String]) {
@@ -157,8 +158,22 @@ struct KubernetesFetchTests {
         let eks = try makeIntegration(Kubeconfigs.eks)
         let host = try TestHost([eks])
         host.start([eks])
+        eks.schedule.stop()
         await #expect(throws: ToolError.self) { _ = try await host.fetch("k8s.api", ["path": "/api/v1/pods"]) }
         #expect(try await host.runTool("k8s_api_read", ["path": "/api/v1/pods"])?["fetched"] == false)
+        // The schedule says why it waits instead of failing each item.
+        let blocked = try #require(eks.syncBlocked)
+        await eks.schedule.runDue()
+        #expect(eks.schedule.status["pods"]?.error == blocked)
+    }
+
+    @Test func theScheduleKeepsPodsFetched() async throws {
+        serve([Self.ns + "/pods": Self.podList])
+        #expect(k8s.schedule.items.filter { k8s.schedule.isOn($0) }.map(\.fetcher) == ["k8s.pods"])
+        await k8s.schedule.runDue()
+        #expect(k8s.schedule.status["pods"]?.fetched == 1)
+        #expect(StubProtocol.requests(stub).contains { $0.url?.path == Self.ns + "/pods" })
+        #expect(try await dash.runTool("k8s_list_pods")?["fetched"] != false)
     }
 
     @Test func recordsArePerContext() async throws {

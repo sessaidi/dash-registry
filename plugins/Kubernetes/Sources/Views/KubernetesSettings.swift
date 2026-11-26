@@ -1,5 +1,6 @@
 import DashKit
 import DashKitUI
+import Ingestor
 import SwiftUI
 
 /// The Kubernetes pane in Settings/Extensions: kubeconfig, context, namespace and status.
@@ -45,6 +46,8 @@ struct KubernetesSettings: View {
             } footer: {
                 Text("Dash reads $KUBECONFIG (first file) or ~/.kube/config itself; nothing is executed. Supported: tokens, token files, basic auth, client certificates (RSA/ECDSA), and gke-gcloud-auth-plugin through Google Cloud. Other exec plugins (aws, kubelogin…) aren't.")
             }
+            IngestScheduleSection(kubernetes.schedule, footer: "While Dash runs, it fetches these from the cluster on their cycle, so widgets, Dashii and agents find them stored. "
+                                  + "Anything else is fetched when something needs it.")
         }
         .formStyle(.grouped)
     }

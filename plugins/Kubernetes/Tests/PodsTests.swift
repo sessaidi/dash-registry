@@ -82,6 +82,7 @@ struct PodsFeatureTests {
         let host = FakeHost([k8s, pods])
         StubProtocol.serve("feature.test", json: Self.list([("web", "running"), ("worker", "CrashLoopBackOff")]))
         k8s.start(host: host)
+        k8s.schedule.stop()
         pods.start(host: host)
         defer { pods.stop() }
         #expect(pods.isRunning)
@@ -120,6 +121,7 @@ struct PodsFeatureTests {
         let pods = PodsFeature()
         let host = FakeHost([k8s, pods])
         k8s.start(host: host)
+        k8s.schedule.stop()
         pods.start(host: host)
         pods.stop()
         StubProtocol.serve("feature-error.test", json: #"{"message":"pods is forbidden"}"#, status: 403)

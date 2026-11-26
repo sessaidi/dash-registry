@@ -1,6 +1,7 @@
 import DashKit
 import DashKitUI
 import Foundation
+import Ingestor
 import Observation
 import SwiftUI
 
@@ -52,6 +53,8 @@ final class KubernetesIntegration: Integration {
     @ObservationIgnored var now: @MainActor () -> Date = { .now }
     /// Where gke-gcloud-auth-plugin contexts get their Google token. Default: the `gcp` integration.
     @ObservationIgnored var googleConnection: @MainActor @Sendable () -> IntegrationConnection?
+    /// What's kept fetched while Dash runs (Settings › Kubernetes).
+    let schedule: IngestSchedule
 
     init(configURL: URL = KubeConfig.defaultPath(), defaults: UserDefaults = DashStorage.defaults, sessionConfiguration: URLSessionConfiguration = .ephemeral) {
         self.configURL = configURL
@@ -60,7 +63,11 @@ final class KubernetesIntegration: Integration {
         selectedContext = defaults.string(forKey: "kubernetes.context") ?? ""
         namespaceSetting = defaults.string(forKey: "kubernetes.namespace") ?? ""
         googleConnection = { nil }
+        schedule = IngestSchedule(prefix: "kubernetes", defaults: defaults)
         googleConnection = { [weak self] in self?.host?.integration("gcp")?.connection }
+        schedule.items = syncItems
+        schedule.blocked = { [weak self] in self?.syncBlocked }
+        schedule.clock = { [weak self] in self?.now() ?? .now }
         reload()
     }
 
@@ -199,6 +206,11 @@ final class KubernetesIntegration: Integration {
     func start(host: any ExtensionContext) {
         self.host = host
         Task { await verify() }
+        schedule.start(host: host)
+    }
+
+    func stop() {
+        schedule.stop()
     }
 
     /// GET /version: proves the server, trust and credentials work.
