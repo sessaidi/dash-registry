@@ -173,7 +173,7 @@ struct GitLabIntegrationTests {
         let gitlab = make(projects: "acme/api")
         #expect(try await gitlab.mergeRequests(project: nil, scope: "assigned_to_me") == [])
         let sent = try #require(StubURLProtocol.requests.last)
-        #expect(sent.url?.absoluteString == "https://gitlab.com/api/v4/merge_requests?state=opened&scope=assigned_to_me&per_page=50")
+        #expect(sent.url?.absoluteString == "https://gitlab.com/api/v4/merge_requests?state=opened&scope=assigned%5Fto%5Fme&per_page=50")
     }
 
     @Test func mergeRequestsForOneProject() async throws {

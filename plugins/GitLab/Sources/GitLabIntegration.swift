@@ -1,6 +1,7 @@
 import DashKit
 import DashKitUI
 import Foundation
+import Ingestor
 import Observation
 import SwiftUI
 
@@ -34,6 +35,8 @@ final class GitLabIntegration: Integration {
     private(set) var hasToken: Bool
     private(set) var username = ""
     private(set) var lastError: String?
+    /// What's fetched in the background, and how often.
+    let schedule: IngestSchedule
 
     /// `token` and `session` exist for tests; the app uses the Keychain and the shared session.
     init(defaults: UserDefaults = DashStorage.defaults, token: (@MainActor () -> String?)? = nil, session: URLSession? = nil) {
@@ -45,6 +48,10 @@ final class GitLabIntegration: Integration {
         instanceURL = defaults.string(forKey: Self.urlKey) ?? Self.defaultInstance
         projectsText = defaults.string(forKey: Self.projectsKey) ?? ""
         hasToken = !(readToken() ?? "").isEmpty
+        schedule = IngestSchedule(prefix: "gitlab", defaults: defaults)
+        schedule.items = syncItems
+        schedule.blocked = { [weak self] in self?.syncBlocked }
+        schedule.clock = { [weak self] in self?.now() ?? .now }
     }
 
     private var token: String? { readToken().flatMap { $0.isEmpty ? nil : $0 } }
@@ -77,7 +84,12 @@ final class GitLabIntegration: Integration {
     func start(host: any ExtensionContext) {
         self.host = host
         publishProjects()
+        schedule.start(host: host)
         Task { await verify() }
+    }
+
+    func stop() {
+        schedule.stop()
     }
 
     /// The watched projects, in Dash's database for other extensions (Knowledge indexes them).
@@ -87,11 +99,9 @@ final class GitLabIntegration: Integration {
         WatchedRepositories.publish(projects, provider: "gitlab", web: site.isEmpty ? "https://gitlab.com" : site, in: host.synced)
     }
 
-    /// GET a REST path under /api/v4.
+    /// GET a REST path under /api/v4, through `ingestClient`.
     func get(_ path: String) async throws -> JSONValue {
-        guard let connection, let url = connection.url(path) else { throw ToolError("Connect GitLab in Settings › GitLab.") }
-        let (data, _) = try await connection.send(URLRequest(url: url), service: "GitLab")
-        return try JSONValue.parse(data)
+        try await ingestClient.json(path)
     }
 
     func verify() async {

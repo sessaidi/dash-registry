@@ -1,5 +1,6 @@
 import DashKit
 import DashKitUI
+import Ingestor
 import SwiftUI
 
 /// The GitLab pane in Settings/Extensions: instance, token, status and watched projects.
@@ -34,6 +35,8 @@ struct GitLabSettingsView: View {
             } footer: {
                 Text("group/project, one per line.")
             }
+            IngestScheduleSection(gitlab.schedule, footer: "While Dash runs, it fetches these from GitLab on their cycle, so widgets, Dashii and agents find them stored. "
+                                  + "Anything else is fetched when something needs it. A used-up rate limit pauses fetching until it resets.")
             FeaturesUsingSection(integrationID: gitlab.id, host: gitlab.host)
         }
     }

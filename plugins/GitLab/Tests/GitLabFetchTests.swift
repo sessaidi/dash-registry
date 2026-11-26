@@ -1,6 +1,7 @@
 import DashKit
 import DashKitTesting
 import Foundation
+import Ingestor
 import Testing
 
 /// Fetch, then read: each fetcher calls GitLab and stores a sanitized answer with a receipt; each
@@ -38,6 +39,7 @@ extension GitLabIntegrationTests {
             let gitlab = GitLabIntegration(defaults: defaults, token: { "glpat-t0ken" }, session: StubURLProtocol.session())
             let dash = try TestHost([gitlab])
             dash.start([gitlab])
+            gitlab.schedule.stop()
             await gitlab.verify()
             return (gitlab, dash)
         }
@@ -129,6 +131,39 @@ extension GitLabIntegrationTests {
             _ = try await dash.fetch("gitlab.merge_requests")
             _ = try await dash.fetch("gitlab.tags", ["repo": "acme/api"])
             #expect(await NetworkSentinel.requests(running: gitlab.tools, values: values) == [])
+        }
+
+        @Test func theScheduleKeepsMergeRequestsFetched() async throws {
+            let (gitlab, dash) = try await hosted(Self.tags.merging(["/api/v4/projects/acme%2Fapi/merge_requests": .json(GitLabIntegrationTests.mergeRequest)]) { $1 })
+            let schedule = gitlab.schedule
+            #expect(schedule.items.filter { schedule.isOn($0) }.map(\.id) == ["merge_requests"])
+            await schedule.runDue()
+            #expect(schedule.status["merge_requests"]?.fetched == 1 && schedule.status["merge_requests"]?.error == nil)
+            #expect(try await dash.runTool("gitlab_merge_requests")?["items"]?[0]?["title"] == "Fix login")
+            #expect(schedule.due.isEmpty)
+            // Off by default, run by hand: one fetch per watched project.
+            await schedule.runNow("tags")
+            #expect(schedule.status["tags"]?.fetched == 1)
+            #expect(try await dash.runTool("gitlab_tags", ["repo": "acme/api"])?["total"] == 1)
+
+            let unset = GitLabIntegration(defaults: defaults, token: { nil }, session: StubURLProtocol.session())
+            let other = try TestHost([unset])
+            other.start([unset])
+            unset.schedule.stop()
+            await unset.schedule.runNow("merge_requests")
+            #expect(unset.schedule.status["merge_requests"]?.error == "Add a token first.")
+        }
+
+        @Test func aRateLimitPausesFetching() async throws {
+            let (gitlab, dash) = try await hosted(["/api/v4/projects/acme%2Fapi/merge_requests": .json(#"{"message":"429 Too Many Requests"}"#, status: 429)])
+            gitlab.instanceURL = "https://limited.example.com"
+            defer { IngestRateLimit.resume(service: "GitLab", scope: gitlab.storeScope) }
+            await #expect(throws: (any Error).self) { try await dash.fetch("gitlab.merge_requests") }
+            let calls = sent.count
+            #expect(gitlab.syncBlocked?.hasPrefix("GitLab's rate limit is used up until") == true)
+            // Paused: nothing more goes to GitLab until it resets.
+            await #expect(throws: (any Error).self) { try await dash.fetch("gitlab.merge_requests") }
+            #expect(sent.count == calls)
         }
 
         @Test func toolsFetchersAndVerbsLineUp() async throws {
