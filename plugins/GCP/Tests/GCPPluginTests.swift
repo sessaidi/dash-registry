@@ -216,7 +216,10 @@ struct GCPPluginTests {
         let file = FileManager.default.temporaryDirectory.appending(path: "gcp-adc-\(UUID().uuidString).json")
         try authorizedUser.data().write(to: file)
         let session = StubProtocol.session(handler)
-        return (GCPIntegration(credentialsPath: file.path, session: session), file)
+        let suite = "GCPPluginTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        return (GCPIntegration(credentialsPath: file.path, session: session, defaults: defaults), file)
     }
 
     /// An integration started in a test host, so its fetchers can store and its readers read.
@@ -225,6 +228,7 @@ struct GCPPluginTests {
         let (gcp, file) = try integration(handler)
         let dash = try TestHost([gcp])
         dash.start([gcp])
+        gcp.schedule.stop()
         return (gcp, file, dash)
     }
 

@@ -1,6 +1,7 @@
 import DashKit
 import DashKitTesting
 import Foundation
+import Ingestor
 import Testing
 
 /// Fetch, then read: each fetcher calls Google Cloud and stores a sanitized answer with a receipt;
@@ -195,6 +196,64 @@ extension GCPPluginTests {
         let other = GCPIntegration(credentialsPath: file.path + ".other", session: StubProtocol.session(table([:])))
         #expect(gcp.storeScope.hasPrefix("gcp:") && gcp.storeScope.count == "gcp:".count + 12)
         #expect(gcp.storeScope != other.storeScope && !gcp.storeScope.contains("/"))
+    }
+
+    @MainActor
+    @Test func listsFollowPageTokens() async throws {
+        let (_, file, dash) = try hosted { request, _ in
+            if request.url?.host() == "oauth2.googleapis.com" { return (200, tokenResponse) }
+            let second = request.url?.query()?.contains("pageToken=next") == true
+            return (200, json(["services": [["name": .string(second ? "x/services/worker" : "x/services/billing-api")]], "nextPageToken": second ? "" : "next"]))
+        }
+        defer { try? FileManager.default.removeItem(at: file) }
+        _ = try await dash.fetch("gcp.cloud_run_services", Self.project)
+        let services = try #require(try await dash.runTool("gcp_cloud_run_services", Self.project))
+        #expect(services["items"]?.array?.compactMap { $0["name"]?.string } == ["billing-api", "worker"])
+        #expect(googleRequests.count == 2)
+    }
+
+    @MainActor
+    @Test func theScheduleKeepsWatchedProjectsFetched() async throws {
+        let (gcp, file, dash) = try hosted(table([
+            "/v1/projects": ["projects": [["projectId": "acme-dev"]]],
+            "/v1/projects/acme-dev/builds": ["builds": [["id": "b1", "status": "FAILURE"]]],
+            "/v1beta1/projects/acme-dev/groupStats": ["errorGroupStats": []],
+        ]))
+        defer { try? FileManager.default.removeItem(at: file) }
+        let schedule = gcp.schedule
+        #expect(schedule.items.filter { schedule.isOn($0) }.map(\.fetcher) == ["gcp.projects", "gcp.cloud_builds", "gcp.error_groups"])
+        // Nothing watched: only the project list is fetched.
+        await schedule.runDue()
+        #expect(googleRequests.map { $0.request.url?.path() } == ["/v1/projects"])
+
+        gcp.projectsText = "acme-dev\nnot a project"
+        #expect(gcp.projects == ["acme-dev"])
+        await schedule.runDue()
+        #expect(schedule.status["builds"]?.fetched == 1 && schedule.status["errors"]?.error == nil)
+        #expect(try await dash.runTool("gcp_cloud_builds", Self.project)?["items"]?[0]?["id"] == "b1")
+
+        let unset = GCPIntegration(credentialsPath: "/nonexistent/key.json", session: StubProtocol.session(table([:])), defaults: UserDefaults(suiteName: "GCPSchedule.\(UUID().uuidString)")!)
+        let other = try TestHost([unset])
+        other.start([unset])
+        unset.schedule.stop()
+        await unset.schedule.runNow("projects")
+        #expect(unset.schedule.status["projects"]?.error?.isEmpty == false)
+    }
+
+    @MainActor
+    @Test func aRateLimitPausesFetching() async throws {
+        let (gcp, file, dash) = try hosted { request, _ in
+            request.url?.host() == "oauth2.googleapis.com" ? (200, tokenResponse) : (429, json(["error": ["message": "Quota exceeded"]]))
+        }
+        defer {
+            IngestRateLimit.resume(service: "Google Cloud", scope: gcp.storeScope)
+            try? FileManager.default.removeItem(at: file)
+        }
+        await #expect(throws: (any Error).self) { _ = try await dash.fetch("gcp.pubsub_topics", Self.project) }
+        let calls = googleRequests.count
+        #expect(gcp.syncBlocked?.hasPrefix("Google Cloud's rate limit is used up until") == true)
+        await #expect(throws: (any Error).self) { _ = try await dash.fetch("gcp.sql_instances", Self.project) }
+        #expect(googleRequests.count == calls)
     }
 
     // MARK: No network for Dashii and agents

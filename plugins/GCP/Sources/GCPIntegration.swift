@@ -1,6 +1,7 @@
 import DashKit
 import DashKitUI
 import Foundation
+import Ingestor
 import Observation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -21,6 +22,7 @@ final class GCPIntegration: Integration {
     nonisolated static let tokenInfoURL = URL(string: "https://oauth2.googleapis.com/tokeninfo")!
     static let projectsURL = URL(string: "https://cloudresourcemanager.googleapis.com/v1/projects")!
     static let responseLimit = 100_000
+    static let projectsKey = "gcp.projects"
 
     /// Empty: Application Default Credentials (gcloud's file). Otherwise a service-account key file.
     var credentialsPath: String {
@@ -30,20 +32,37 @@ final class GCPIntegration: Integration {
             Task { await verify() }
         }
     }
+    /// Projects whose builds, errors and services the schedule keeps fetched, one per line.
+    var projectsText: String { didSet { defaults.set(projectsText, forKey: Self.projectsKey) } }
+    /// What's fetched in the background, and how often.
+    let schedule: IngestSchedule
     private(set) var account: String?
     private(set) var lastError: String?
     private(set) var checking = false
     @ObservationIgnored private(set) var credentials: GoogleCredentials?
     /// nil: `URLSession.shared`. Tests inject a stubbed session.
     @ObservationIgnored private let session: URLSession?
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private(set) weak var host: (any ExtensionContext)?
     /// The clock for freshness and relative windows (tests move it).
     @ObservationIgnored var now: @MainActor () -> Date = { .now }
 
-    init(credentialsPath: String? = nil, session: URLSession? = nil) {
+    init(credentialsPath: String? = nil, session: URLSession? = nil, defaults: UserDefaults = DashStorage.defaults) {
         self.session = session
+        self.defaults = defaults
         self.credentialsPath = credentialsPath ?? PreferenceStore(prefix: "gcp").string("credentials") ?? ""
+        projectsText = defaults.string(forKey: Self.projectsKey) ?? ""
+        schedule = IngestSchedule(prefix: "gcp", defaults: defaults)
         reload()
+        schedule.items = syncItems
+        schedule.blocked = { [weak self] in self?.syncBlocked }
+        schedule.clock = { [weak self] in self?.now() ?? .now }
+    }
+
+    /// Watched project ids.
+    var projects: [String] {
+        projectsText.split(whereSeparator: { $0.isNewline || $0 == "," }).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { (try? Self.checkSegment("project", $0)) != nil && !$0.isEmpty }
     }
 
     var isConnected: Bool { credentials != nil && lastError == nil }
@@ -84,7 +103,12 @@ final class GCPIntegration: Integration {
 
     func start(host: any ExtensionContext) {
         self.host = host
+        schedule.start(host: host)
         Task { await verify() }
+    }
+
+    func stop() {
+        schedule.stop()
     }
 
     /// Gets a token and, for user credentials, the signed-in email (tokeninfo).

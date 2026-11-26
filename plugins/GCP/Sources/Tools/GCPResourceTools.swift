@@ -1,20 +1,20 @@
 import DashKit
 import Foundation
+import Ingestor
 
 /// How the fetchers read Google Cloud resources, each trimmed to what's useful: GKE clusters,
 /// Cloud Run, Pub/Sub (with backlog), Cloud SQL, Artifact Registry, Secret Manager (names only,
 /// never values), IAM policy, Compute, Cloud Build, Error Reporting, uptime checks and audit logs.
 /// None of them changes anything.
 extension GCPIntegration {
-    /// GET a Google API URL with query parameters and parse the JSON.
+    /// GET a Google API URL with query parameters and parse the JSON, through `ingestClient`.
     func fetch(_ address: String, _ query: [String: String?] = [:]) async throws -> JSONValue {
-        let connection = try requireConnection()
+        let client = try ingestClient
         guard var components = URLComponents(string: address) else { throw ToolError("Bad URL \(address)") }
         let items = query.compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }.sorted { $0.name < $1.name }
         if !items.isEmpty { components.queryItems = (components.queryItems ?? []) + items }
-        guard let url = components.url, connection.allows(url) else { throw ToolError("Only https://*.googleapis.com URLs are allowed.") }
-        let (data, _) = try await connection.send(URLRequest(url: url), service: "Google Cloud")
-        return data.isEmpty ? .null : try JSONValue.parse(data)
+        guard let url = components.url, client.connection.allows(url) else { throw ToolError("Only https://*.googleapis.com URLs are allowed.") }
+        return try await client.json(url.absoluteString)
     }
 
     /// Every page of a list (up to `pages`), the items under `key`.
@@ -118,24 +118,23 @@ extension GCPIntegration {
     }
 
     /// A build, trimmed: status, trigger, where it came from, when, and why it failed.
-    nonisolated static func build(_ build: JSONValue) -> JSONValue {
-        let substitutions = build["substitutions"]
-        return ["id": build["id"] ?? .null, "status": build["status"] ?? .null, "trigger": build["buildTriggerId"] ?? .null,
-                "repo": substitutions?["REPO_NAME"] ?? .null, "branch": substitutions?["BRANCH_NAME"] ?? .null,
-                "commit": substitutions?["SHORT_SHA"] ?? substitutions?["COMMIT_SHA"] ?? .null,
-                "started": build["startTime"] ?? build["createTime"] ?? .null, "finished": build["finishTime"] ?? .null,
-                "failure": build["failureInfo"]?["detail"] ?? .null, "log": build["logUrl"] ?? .null]
+    nonisolated static var buildMapper: IngestMapper {
+        IngestMapper(["id": "id", "status": "status", "trigger": "buildTriggerId", "repo": "substitutions.REPO_NAME", "branch": "substitutions.BRANCH_NAME",
+                      "commit": "substitutions.SHORT_SHA|substitutions.COMMIT_SHA", "started": "startTime|createTime", "finished": "finishTime",
+                      "failure": "failureInfo.detail", "log": "logUrl"])
     }
 
     /// An error group, trimmed: its representative message (1,500 characters at most), where, how often.
-    nonisolated static func errorGroup(_ group: JSONValue) -> JSONValue {
-        let event = group["representative"]
-        var message = event?["message"]?.string ?? ""
-        if message.count > 1_500 { message = String(message.prefix(1_500)) + "…" }
-        return ["group": group["group"]?["groupId"] ?? .null, "message": .string(message),
-                "service": event?["serviceContext"]?["service"] ?? .null, "version": event?["serviceContext"]?["version"] ?? .null,
-                "count": group["count"] ?? .null, "users": group["affectedUsersCount"] ?? .null,
-                "first_seen": group["firstSeenTime"] ?? .null, "last_seen": group["lastSeenTime"] ?? .null]
+    nonisolated static var errorGroupMapper: IngestMapper {
+        IngestMapper([
+            "group": "group.groupId",
+            "message": .compute { group in
+                let message = group["representative"]?["message"]?.string ?? ""
+                return .string(message.count > 1_500 ? String(message.prefix(1_500)) + "…" : message)
+            },
+            "service": "representative.serviceContext.service", "version": "representative.serviceContext.version",
+            "count": "count", "users": "affectedUsersCount", "first_seen": "firstSeenTime", "last_seen": "lastSeenTime",
+        ])
     }
 
     nonisolated static func auditFilter(project: String, principal: String?, method: String?) -> String {

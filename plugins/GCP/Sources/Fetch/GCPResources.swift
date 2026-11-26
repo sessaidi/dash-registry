@@ -1,9 +1,11 @@
 import DashKit
 import Foundation
+import Ingestor
 
 /// Something Dash can fetch from Google Cloud and read back: the fetcher `gcp.<what>` calls the API
 /// and stores the answer; the reader (same input, the old live tool's name) returns it with its
-/// freshness, or says to fetch first.
+/// freshness, or says to fetch first. REST lists are routes Ingestor fetches, pages and maps; the
+/// rest (POSTs that only read, several calls, shapes that depend on the input) are loads.
 struct GCPResource {
     let what: String
     /// What it is, for Dashii (the fetcher's summary and the reader's description).
@@ -18,8 +20,10 @@ struct GCPResource {
     var freshFor: Duration = .seconds(5 * 60)
     /// The reader's name when it isn't `gcp_<what>`.
     var reader: String?
-    /// Calls Google Cloud and returns the answer that gets stored.
-    let load: @MainActor (GCPIntegration, JSONValue) async throws -> JSONValue
+    /// The endpoint, when Ingestor fetches it itself.
+    var route: IngestRoute?
+    /// Calls Google Cloud (through `ingestClient`) and returns the answer that gets stored, when there's no route.
+    var load: @MainActor (GCPIntegration, JSONValue) async throws -> JSONValue = { _, _ in .null }
 
     var fetcherName: String { "gcp." + what }
     var readerName: String { reader ?? "gcp_" + what }
@@ -35,7 +39,8 @@ extension GCPIntegration {
         return [
             GCPResource(what: "projects", summary: "The Google Cloud projects the user can see: projectId, name and state.",
                         properties: [:], required: [], segments: [], freshFor: hour, reader: "gcp_list_projects") { gcp, _ in
-                try await gcp.listProjects()
+                let projects = try await gcp.ingestClient.fetch(Self.projectsRoute, input: [:])
+                return ["projects": projects, "count": .number(Double(projects.array?.count ?? 0))]
             },
             GCPResource(what: "logs", summary: "Cloud Logging entries, newest first: Kubernetes container logs of a namespace, pod or container, or any filter (e.g. k8s_pod events, k8s_node logs for OOM kills and disk pressure).",
                         properties: [
@@ -82,63 +87,50 @@ extension GCPIntegration {
             GCPResource(what: "gke_clusters", summary: "GKE clusters: name, location, status, version, node count and node pools (machine type, autoscaling, version).",
                         properties: ["project": project, "location": JSONSchema.string("Region or zone (default: all).")],
                         segments: ["project", "location"], freshFor: quarter) { gcp, input in
-                let clusters = try await gcp.fetch("https://container.googleapis.com/v1/projects/\(input["project"]?.string ?? "")/locations/\(input["location"]?.string ?? "-")/clusters")["clusters"]?.array ?? []
-                return Self.limited(.array(clusters.map { cluster in
-                    ["name": cluster["name"] ?? .null, "location": cluster["location"] ?? .null, "status": cluster["status"] ?? .null,
-                     "version": cluster["currentMasterVersion"] ?? .null, "nodes": cluster["currentNodeCount"] ?? .null,
-                     "autopilot": cluster["autopilot"]?["enabled"] ?? .bool(false),
-                     "node_pools": .array((cluster["nodePools"]?.array ?? []).map { pool in
-                         ["name": pool["name"] ?? .null, "machine": pool["config"]?["machineType"] ?? .null, "version": pool["version"] ?? .null,
-                          "autoscaling": pool["autoscaling"] ?? .null, "status": pool["status"] ?? .null]
-                     })]
-                }))
+                let route = IngestRoute("https://container.googleapis.com/v1/projects/{project}/locations/{location}/clusters", items: "clusters", map: IngestMapper([
+                    "name": "name", "location": "location", "status": "status", "version": "currentMasterVersion", "nodes": "currentNodeCount",
+                    "autopilot": .path("autopilot.enabled", or: false),
+                    "node_pools": .list("nodePools", IngestMapper(["name": "name", "machine": "config.machineType", "version": "version",
+                                                                   "autoscaling": "autoscaling", "status": "status"])),
+                ]))
+                return try await gcp.ingestClient.fetch(route, input: Self.everyLocation(input))
             },
             GCPResource(what: "gke_cluster", summary: "One GKE cluster in full (networking, add-ons, maintenance window, conditions).",
                         properties: ["project": project, "location": JSONSchema.string("Region or zone."), "name": JSONSchema.string("Cluster name.")],
-                        required: ["project", "location", "name"], segments: ["project", "location", "name"], freshFor: quarter) { gcp, input in
-                let path = "projects/\(input["project"]?.string ?? "")/locations/\(input["location"]?.string ?? "")/clusters/\(input["name"]?.string ?? "")"
-                return Self.limited(try await gcp.fetch("https://container.googleapis.com/v1/" + path))
-            },
+                        required: ["project", "location", "name"], segments: ["project", "location", "name"], freshFor: quarter,
+                        route: IngestRoute("https://container.googleapis.com/v1/projects/{project}/locations/{location}/clusters/{name}")),
             GCPResource(what: "cloud_run_services", summary: "Cloud Run services: URL, latest ready revision, image, ready state, last change and who made it.",
                         properties: ["project": project, "location": JSONSchema.string("Region (default: all).")], segments: ["project", "location"]) { gcp, input in
-                let services = try await gcp.fetchAll("https://run.googleapis.com/v2/projects/\(input["project"]?.string ?? "")/locations/\(input["location"]?.string ?? "-")/services", key: "services")
-                return Self.limited(.array(services.map { service in
-                    ["name": Self.short(service["name"]), "uri": service["uri"] ?? .null, "revision": Self.short(service["latestReadyRevision"]),
-                     "image": service["template"]?["containers"]?[0]?["image"] ?? .null,
-                     "ready": service["terminalCondition"]?["state"] ?? .null, "updated": service["updateTime"] ?? .null,
-                     "by": service["lastModifier"] ?? .null]
-                }))
+                let route = IngestRoute("https://run.googleapis.com/v2/projects/{project}/locations/{location}/services", items: "services", paging: Self.paging,
+                                        map: IngestMapper([
+                                            "name": Self.shortName("name"), "uri": "uri", "revision": Self.shortName("latestReadyRevision"),
+                                            "image": .compute { $0["template"]?["containers"]?[0]?["image"] },
+                                            "ready": "terminalCondition.state", "updated": "updateTime", "by": "lastModifier",
+                                        ]))
+                return try await gcp.ingestClient.fetch(route, input: Self.everyLocation(input))
             },
             GCPResource(what: "cloud_run_revisions", summary: "A Cloud Run service's revisions, newest first: image, created, ready state and scaling.",
                         properties: ["project": project, "region": JSONSchema.string("Region."), "service": JSONSchema.string("Service name.")],
-                        required: ["project", "region", "service"], segments: ["project", "region", "service"]) { gcp, input in
-                let path = "projects/\(input["project"]?.string ?? "")/locations/\(input["region"]?.string ?? "")/services/\(input["service"]?.string ?? "")/revisions"
-                let revisions = try await gcp.fetchAll("https://run.googleapis.com/v2/" + path, key: "revisions", pages: 2)
-                return Self.limited(.array(revisions.map { revision in
-                    ["name": Self.short(revision["name"]), "image": revision["containers"]?[0]?["image"] ?? .null,
-                     "created": revision["createTime"] ?? .null, "scaling": revision["scaling"] ?? .null,
-                     "ready": .array((revision["conditions"]?.array ?? []).filter { $0["type"] == "Ready" }.map { $0["state"] ?? .null })]
-                }))
-            },
-            GCPResource(what: "pubsub_topics", summary: "Pub/Sub topics of a project.", properties: ["project": project], freshFor: hour) { gcp, input in
-                let topics = try await gcp.fetchAll("https://pubsub.googleapis.com/v1/projects/\(input["project"]?.string ?? "")/topics", key: "topics", ["pageSize": "500"])
-                return Self.limited(.array(topics.map { ["name": Self.short($0["name"]), "labels": $0["labels"] ?? .null] }))
-            },
+                        required: ["project", "region", "service"], segments: ["project", "region", "service"],
+                        route: IngestRoute("https://run.googleapis.com/v2/projects/{project}/locations/{region}/services/{service}/revisions", items: "revisions",
+                                           paging: Self.paging, maxPages: 2, map: IngestMapper([
+                                               "name": Self.shortName("name"), "image": .compute { $0["containers"]?[0]?["image"] }, "created": "createTime", "scaling": "scaling",
+                                               "ready": .compute { .array(($0["conditions"]?.array ?? []).filter { $0["type"] == "Ready" }.map { $0["state"] ?? .null }) },
+                                           ]))),
+            GCPResource(what: "pubsub_topics", summary: "Pub/Sub topics of a project.", properties: ["project": project], freshFor: hour,
+                        route: IngestRoute("https://pubsub.googleapis.com/v1/projects/{project}/topics", query: ["pageSize": "500"], items: "topics", paging: Self.paging,
+                                           map: IngestMapper(["name": Self.shortName("name"), "labels": "labels"]))),
             GCPResource(what: "pubsub_subscriptions", summary: "Pub/Sub subscriptions: topic, ack deadline, push or pull, dead-letter topic, filter; with backlog=true also the messages waiting and the oldest unacked age (Cloud Monitoring, last 10 minutes).",
                         properties: ["project": project, "backlog": JSONSchema.boolean("Add backlog size and oldest unacked age.")]) { gcp, input in
                 try await gcp.subscriptions(input["project"]?.string ?? "", backlog: input["backlog"]?.bool == true)
             },
             GCPResource(what: "sql_instances", summary: "Cloud SQL instances: database version, state, region, tier, IP addresses, availability and backups.",
-                        properties: ["project": project], freshFor: quarter) { gcp, input in
-                let instances = try await gcp.fetch("https://sqladmin.googleapis.com/v1/projects/\(input["project"]?.string ?? "")/instances")["items"]?.array ?? []
-                return Self.limited(.array(instances.map { instance in
-                    ["name": instance["name"] ?? .null, "version": instance["databaseVersion"] ?? .null, "state": instance["state"] ?? .null,
-                     "region": instance["region"] ?? .null, "tier": instance["settings"]?["tier"] ?? .null,
-                     "availability": instance["settings"]?["availabilityType"] ?? .null,
-                     "backups": instance["settings"]?["backupConfiguration"]?["enabled"] ?? .null,
-                     "ips": .array((instance["ipAddresses"]?.array ?? []).map { ["type": $0["type"] ?? .null, "ip": $0["ipAddress"] ?? .null] })]
-                }))
-            },
+                        properties: ["project": project], freshFor: quarter,
+                        route: IngestRoute("https://sqladmin.googleapis.com/v1/projects/{project}/instances", items: "items", map: IngestMapper([
+                            "name": "name", "version": "databaseVersion", "state": "state", "region": "region", "tier": "settings.tier",
+                            "availability": "settings.availabilityType", "backups": "settings.backupConfiguration.enabled",
+                            "ips": .list("ipAddresses", IngestMapper(["type": "type", "ip": "ipAddress"])),
+                        ]))),
             GCPResource(what: "artifact_repositories", summary: "Artifact Registry repositories: format (DOCKER, NPM…), location, size and cleanup policies. Without location, every location is checked.",
                         properties: ["project": project, "location": JSONSchema.string("Location, e.g. us, europe-west1 (default: all).")],
                         segments: ["project", "location"], freshFor: hour) { gcp, input in
@@ -151,14 +143,13 @@ extension GCPIntegration {
                 try await gcp.artifactImages(input)
             },
             GCPResource(what: "secrets", summary: "Secret Manager secrets: names, labels, replication, rotation and creation time. Metadata only: secret values are never read.",
-                        properties: ["project": project], freshFor: hour) { gcp, input in
-                let secrets = try await gcp.fetchAll("https://secretmanager.googleapis.com/v1/projects/\(input["project"]?.string ?? "")/secrets", key: "secrets", ["pageSize": "250"])
-                return Self.limited(.array(secrets.map { secret in
-                    ["name": Self.short(secret["name"]), "labels": secret["labels"] ?? .null, "created": secret["createTime"] ?? .null,
-                     "replication": .string(secret["replication"]?["automatic"] != nil ? "automatic" : "user-managed"),
-                     "rotation": secret["rotation"] ?? .null, "expires": secret["expireTime"] ?? .null]
-                }))
-            },
+                        properties: ["project": project], freshFor: hour,
+                        route: IngestRoute("https://secretmanager.googleapis.com/v1/projects/{project}/secrets", query: ["pageSize": "250"], items: "secrets",
+                                           paging: Self.paging, map: IngestMapper([
+                                               "name": Self.shortName("name"), "labels": "labels", "created": "createTime",
+                                               "replication": .compute { .string($0["replication"]?["automatic"] != nil ? "automatic" : "user-managed") },
+                                               "rotation": "rotation", "expires": "expireTime",
+                                           ]))),
             GCPResource(what: "iam_policy", summary: "Who has which role on a project: each role with its members (users, groups, service accounts) and conditions (getIamPolicy, which only reads).",
                         properties: ["project": project], freshFor: quarter) { gcp, input in
                 let policy = try await gcp.iamPolicy(input["project"]?.string ?? "")
@@ -173,36 +164,50 @@ extension GCPIntegration {
             },
             GCPResource(what: "cloud_builds", summary: "Recent Cloud Build builds, newest first: status, trigger, repo, branch, commit, start and finish, failure reason and log URL.",
                         properties: ["project": project, "filter": JSONSchema.string("Build filter, e.g. status=\"FAILURE\" or substitutions.BRANCH_NAME=\"main\".")],
-                        queryShaped: true) { gcp, input in
-                let builds = try await gcp.fetch("https://cloudbuild.googleapis.com/v1/projects/\(input["project"]?.string ?? "")/builds",
-                                                 ["pageSize": "25", "filter": input["filter"]?.string])["builds"]?.array ?? []
-                return Self.limited(.array(builds.map(Self.build)))
-            },
+                        queryShaped: true,
+                        route: IngestRoute("https://cloudbuild.googleapis.com/v1/projects/{project}/builds", query: ["filter": .input("filter"), "pageSize": "25"],
+                                           items: "builds", map: Self.buildMapper)),
             GCPResource(what: "error_groups", summary: "Error Reporting: the most frequent error groups in a period: message, service, version, count, affected users, first and last seen.",
                         properties: ["project": project,
                                      "period": JSONSchema.string("Time range.", enum: ["PERIOD_1_HOUR", "PERIOD_6_HOURS", "PERIOD_1_DAY", "PERIOD_1_WEEK", "PERIOD_30_DAYS"]),
                                      "service": JSONSchema.string("Only this service.")],
-                        queryShaped: true) { gcp, input in
-                let groups = try await gcp.fetch("https://clouderrorreporting.googleapis.com/v1beta1/projects/\(input["project"]?.string ?? "")/groupStats", [
-                    "timeRange.period": input["period"]?.string ?? "PERIOD_1_DAY", "order": "COUNT_DESC", "pageSize": "50",
-                    "serviceFilter.service": input["service"]?.string,
-                ])["errorGroupStats"]?.array ?? []
-                return Self.limited(.array(groups.map(Self.errorGroup)))
-            },
+                        queryShaped: true,
+                        route: IngestRoute("https://clouderrorreporting.googleapis.com/v1beta1/projects/{project}/groupStats", query: [
+                            "order": "COUNT_DESC", "pageSize": "50", "serviceFilter.service": .input("service"), "timeRange.period": .input("period", default: "PERIOD_1_DAY"),
+                        ], items: "errorGroupStats", map: Self.errorGroupMapper)),
             GCPResource(what: "uptime_checks", summary: "Cloud Monitoring uptime checks: name, target (host or resource), path, period and regions checked from.",
-                        properties: ["project": project], freshFor: hour) { gcp, input in
-                let checks = try await gcp.fetchAll("https://monitoring.googleapis.com/v3/projects/\(input["project"]?.string ?? "")/uptimeCheckConfigs", key: "uptimeCheckConfigs")
-                return Self.limited(.array(checks.map { check in
-                    ["name": check["displayName"] ?? .null, "target": check["monitoredResource"]?["labels"] ?? check["resourceGroup"] ?? .null,
-                     "path": check["httpCheck"]?["path"] ?? .null, "period": check["period"] ?? .null, "regions": check["selectedRegions"] ?? .null]
-                }))
-            },
+                        properties: ["project": project], freshFor: hour,
+                        route: IngestRoute("https://monitoring.googleapis.com/v3/projects/{project}/uptimeCheckConfigs", items: "uptimeCheckConfigs", paging: Self.paging,
+                                           map: IngestMapper(["name": "displayName", "target": "monitoredResource.labels|resourceGroup", "path": "httpCheck.path",
+                                                              "period": "period", "regions": "selectedRegions"]))),
             GCPResource(what: "api", summary: "Any Google Cloud REST URL on https://*.googleapis.com (GET only) when no other Google Cloud fetcher fits. Secret values are never read. The answer is stored cut to 200 KB.",
                         properties: ["url": JSONSchema.string("Full https URL on *.googleapis.com, e.g. https://container.googleapis.com/v1/projects/acme-dev/locations/-/clusters.")],
                         required: ["url"], segments: [], queryShaped: true, reader: "gcp_api_read") { gcp, input in
                 try await gcp.apiGet(try Self.apiURL(input).absoluteString)
             },
         ]
+    }
+
+    /// Google's list paging: `nextPageToken` in the answer, sent back as `pageToken`.
+    nonisolated static let paging = IngestPaging.token(field: "nextPageToken", parameter: "pageToken")
+
+    /// Every project the credentials can see.
+    static var projectsRoute: IngestRoute {
+        IngestRoute(projectsURL.absoluteString, query: ["pageSize": "500"], items: "projects", paging: paging, maxPages: 20,
+                    map: IngestMapper(["projectId": "projectId", "name": "name", "state": "lifecycleState|state"]))
+    }
+
+    /// The input with `location` "-" (every location) when it has none.
+    nonisolated static func everyLocation(_ input: JSONValue) -> JSONValue {
+        input["location"] == nil ? input.merging(["location": "-"]) : input
+    }
+
+    /// The last path component of a resource name at `path` ("projects/p/locations/l/services/api" → "api").
+    nonisolated static func shortName(_ path: String) -> IngestField {
+        .compute { item in
+            let name: String = item.string(path)
+            return name.isEmpty ? nil : .string(String(name.split(separator: "/").last ?? Substring(name)))
+        }
     }
 
     /// The URL for `gcp.api`: https on `*.googleapis.com`, no `..`, never a secret's value.
