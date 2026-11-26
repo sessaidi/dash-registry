@@ -107,7 +107,7 @@ extension AWSIntegration {
         return data.isEmpty ? .null : try JSONValue.parse(data)
     }
 
-    /// A GET on a REST-JSON service in the integration's region.
+    /// A GET on a REST-JSON service in the integration's region, through `ingestClient`.
     func restGet(_ service: String, _ path: String, _ query: [String: String?] = [:]) async throws -> JSONValue {
         var components = URLComponents()
         components.scheme = "https"
@@ -116,10 +116,7 @@ extension AWSIntegration {
         let items = query.compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }.sorted { $0.name < $1.name }
         if !items.isEmpty { components.queryItems = items }
         guard let url = components.url else { throw ToolError("Bad path \(path)") }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        let (data, _) = try await send(request)
-        return data.isEmpty ? .null : try JSONValue.parse(data)
+        return try await ingestClient.json(url.absoluteString)
     }
 
     func logGroups(prefix: String?) async throws -> JSONValue {

@@ -115,6 +115,7 @@ extension AWSPluginTests {
             let aws = try await make(config: config)
             let dash = try TestHost([aws])
             dash.start([aws])
+            aws.schedule.stop()
             await aws.loading?.value
             return (aws, dash)
         }

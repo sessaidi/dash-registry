@@ -1,5 +1,6 @@
 import DashKit
 import DashKitUI
+import Ingestor
 import SwiftUI
 
 /// The AWS pane in Settings/Extensions: profile, region override and status.
@@ -26,6 +27,8 @@ struct AWSSettingsView: View {
             } footer: {
                 Text("Reads ~/.aws/config and ~/.aws/credentials. SSO profiles use the login cached by `aws sso login`; Dash signs requests itself and runs nothing.")
             }
+            IngestScheduleSection(aws.schedule, footer: "While Dash runs, it fetches these from AWS on their cycle, so widgets, Dashii and agents find them stored. "
+                                  + "Anything else is fetched when something needs it.")
             FeaturesUsingSection(integrationID: aws.id, host: aws.host)
         }
     }

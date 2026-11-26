@@ -1,6 +1,7 @@
 import DashKit
 import DashKitUI
 import Foundation
+import Ingestor
 import Observation
 import SwiftUI
 
@@ -36,6 +37,8 @@ final class AWSIntegration: Integration {
     private(set) var lastError: String?
     /// When `identity` (or `lastError`) was last checked with STS.
     private(set) var checkedAt: Date?
+    /// What's fetched in the background, and how often.
+    let schedule: IngestSchedule
 
     @ObservationIgnored let provider: AWSCredentialsProvider
 
@@ -47,6 +50,10 @@ final class AWSIntegration: Integration {
         self.session = session
         profileName = defaults.string(forKey: Self.profileKey) ?? environment["AWS_PROFILE"] ?? "default"
         regionOverride = defaults.string(forKey: Self.regionKey) ?? ""
+        schedule = IngestSchedule(prefix: "aws", defaults: defaults)
+        schedule.items = syncItems
+        schedule.blocked = { [weak self] in self?.syncBlocked }
+        schedule.clock = { [weak self] in self?.now() ?? .now }
     }
 
     var profile: AWSCredentialsProvider.Profile? { profiles.first { $0.name == profileName } }
@@ -72,6 +79,11 @@ final class AWSIntegration: Integration {
     func start(host: any ExtensionContext) {
         self.host = host
         loading = Task { await reload() }
+        schedule.start(host: host)
+    }
+
+    func stop() {
+        schedule.stop()
     }
 
     func reload() async {

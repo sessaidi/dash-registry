@@ -1,6 +1,7 @@
 import DashKit
 import DashKitTesting
 import Foundation
+import Ingestor
 import Testing
 
 /// Fetch, then read: each fetcher calls AWS (signed for its service and the profile's region) and
@@ -74,6 +75,7 @@ extension AWSPluginTests {
             let aws = AWSIntegration(defaults: defaults, environment: [:], provider: provider, session: StubURLProtocol.session())
             let dash = try TestHost([aws])
             dash.start([aws])
+            aws.schedule.stop()
             await aws.loading?.value
             return (aws, dash)
         }
@@ -150,6 +152,19 @@ extension AWSPluginTests {
             aws.regionOverride = "us-east-2"
             #expect(aws.storeScope == "aws:default/us-east-2")
             #expect(try await dash.runTool("aws_log_groups")?["fetched"] == false)
+        }
+
+        @Test func theScheduleKeepsFunctionsAndClustersFetched() async throws {
+            let (aws, dash) = try await hosted([
+                "lambda.eu-west-1.amazonaws.com/2015-03-31/functions/": #"{"Functions":[{"FunctionName":"billing-api"}]}"#,
+                "eks.eu-west-1.amazonaws.com/clusters": #"{"clusters":[]}"#,
+            ])
+            let schedule = aws.schedule
+            #expect(schedule.items.filter { schedule.isOn($0) }.map(\.fetcher) == ["aws.lambda_functions", "aws.eks_clusters"])
+            await schedule.runDue()
+            #expect(schedule.status["lambda"]?.fetched == 1 && schedule.status["eks"]?.error == nil)
+            #expect(try await dash.runTool("aws_lambda_functions")?["items"]?[0]?["name"] == "billing-api")
+            #expect(schedule.due.isEmpty)
         }
 
         @Test func noToolDashiiGetsCallsAWS() async throws {
