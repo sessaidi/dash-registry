@@ -8,7 +8,7 @@ GitLab through this integration's connection.
 | | |
 |---|---|
 | Plugin id | `gitlab` |
-| Version | 1.5.0 |
+| Version | 1.6.0 |
 | Minimum DashKit | 2.4.0 |
 | Layer | integration (provides `gitlab`) |
 | Requires | nothing |
@@ -72,6 +72,6 @@ TEST=1 scripts/build-plugins.sh GitLab   # generate the project, run GitLabPlugi
 scripts/build-plugins.sh GitLab          # build and zip without the tests
 ```
 
-The script writes `dist/gitlab-1.5.0.dashplugin.zip` and regenerates `registry.json`. To try a
+The script writes `dist/gitlab-1.6.0.dashplugin.zip` and regenerates `registry.json`. To try a
 build in a running Dash, copy `build/GitLab/Build/Products/Release/GitLabPlugin.dashplugin`
 into `~/Library/Application Support/Dash/Plugins`.
