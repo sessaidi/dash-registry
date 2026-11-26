@@ -32,6 +32,13 @@ Settings › Google Cloud:
 - **Use Default**: switches back to Application Default Credentials.
 - **Check**: gets a token. For user credentials, it also looks up the signed-in email
   (tokeninfo).
+- **Watched projects**: project ids, one per line, that the schedule keeps fetched.
+- **Keep fetched**: while Dash runs, it fetches on a schedule. Each line has an on/off switch
+  and an interval, shows when it last ran and what it stored, and has **Run now**. The lines
+  are the projects you can see (daily, on), and for each watched project its Cloud Build
+  builds (every 10 minutes, on), error groups (every 30 minutes, on), Cloud Run services
+  (every 30 minutes, off) and GKE clusters (hourly, off). The schedule waits while there are
+  no credentials, and while Google Cloud's rate limit is used up.
 
 Tokens are requested with the `cloud-platform` scope and cached until a minute before they
 expire.
@@ -40,7 +47,9 @@ expire.
 
 Dashii and agents never call Google Cloud. They read what Dash has stored. When it's missing or
 stale, they ask the integration to fetch it with `data_fetch`, then read it again. Each fetcher
-calls Google Cloud and stores a sanitized answer (at most 200 KB) in Dash's database, per
+calls Google Cloud (up to three tries on a dropped connection, a timeout or a server error; the
+last ETag sent; a pause for a minute after a 429, or until the reset time when an answer says
+the limit is used up), following `nextPageToken` for up to ten pages, and stores a sanitized answer (at most 200 KB) in Dash's database, per
 credentials file, then returns a receipt: `{stored, unchanged, keys, synced_at, read_with}`. Each
 reader has the old tool's name and input. It returns the stored answer with `synced_at`, `stale`
 and `refresh` (the `data_fetch` call that refreshes it). If nothing is stored yet, it returns
