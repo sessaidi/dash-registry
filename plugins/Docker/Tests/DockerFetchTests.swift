@@ -114,8 +114,23 @@ struct DockerFetchTests {
         docker.transport = engine.transport
         let dash = try TestHost([docker])
         dash.start([docker])
+        docker.schedule.stop()
         await docker.verify()
         return (docker, dash, engine)
+    }
+
+    @Test func theScheduleKeepsContainersFetched() async throws {
+        let engine = StubEngine(Self.routes)
+        let docker = DockerIntegration(defaults: UserDefaults(suiteName: "docker-tests-\(UUID().uuidString)")!)
+        docker.transport = engine.transport
+        let dash = try TestHost([docker])
+        dash.start([docker])
+        docker.schedule.stop()
+        #expect(docker.schedule.items.filter { docker.schedule.isOn($0) }.map(\.fetcher) == ["docker.containers"])
+        await docker.schedule.runDue()
+        #expect(docker.schedule.status["containers"]?.fetched == 1)
+        #expect(asked(engine).contains("/containers/json"), "\(asked(engine))")
+        #expect(try await dash.runTool("docker_containers")?["items"]?.array?.isEmpty == false)
     }
 
     /// What went to the engine besides the version check.

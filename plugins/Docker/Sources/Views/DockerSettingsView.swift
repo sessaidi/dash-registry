@@ -1,5 +1,6 @@
 import DashKit
 import DashKitUI
+import Ingestor
 import SwiftUI
 
 /// The Docker pane in Settings/Extensions: the socket, detected runtimes and status.
@@ -46,6 +47,8 @@ struct DockerSettingsView: View {
                     })
                 }
             }
+            IngestScheduleSection(integration.schedule, footer: "While Dash runs, it fetches these from the engine on their cycle, so widgets, Dashii and agents find them stored. "
+                                  + "Anything else is fetched when something needs it.")
         }
         .formStyle(.grouped)
         .onAppear {

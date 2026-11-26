@@ -1,6 +1,7 @@
 import DashKit
 import DashKitUI
 import Foundation
+import Ingestor
 import Observation
 import SwiftUI
 
@@ -30,6 +31,15 @@ final class DockerIntegration: Integration {
     @ObservationIgnored var now: @MainActor () -> Date = { .now }
     /// Answers the engine's requests instead of the socket (tests).
     @ObservationIgnored var transport: (@Sendable (URLRequest) async throws -> (Data, HTTPURLResponse))?
+    /// What's kept fetched while Dash runs (Settings › Docker).
+    let schedule: IngestSchedule
+
+    init(defaults: UserDefaults = DashStorage.defaults) {
+        schedule = IngestSchedule(prefix: "docker", defaults: defaults)
+        schedule.items = syncItems
+        schedule.blocked = { [weak self] in self?.syncBlocked }
+        schedule.clock = { [weak self] in self?.now() ?? .now }
+    }
 
     var socketPreference: String {
         get { _ = revision; return preferences.string("socket") ?? "" }
@@ -69,6 +79,11 @@ final class DockerIntegration: Integration {
     func start(host: any ExtensionContext) {
         self.host = host
         Task { await verify() }
+        schedule.start(host: host)
+    }
+
+    func stop() {
+        schedule.stop()
     }
 
     /// GET /version on the current socket.
