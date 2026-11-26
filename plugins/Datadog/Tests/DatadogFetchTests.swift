@@ -1,6 +1,7 @@
 import DashKit
 import DashKitTesting
 import Foundation
+import Ingestor
 import Testing
 
 /// Fetch, then read: each fetcher calls Datadog and stores a sanitized answer with a receipt; each
@@ -76,6 +77,7 @@ struct DatadogFetchTests {
         datadog = DatadogIntegration(defaults: defaults, secret: { "key-\($0)" }, session: StubHTTP.session)
         dash = try TestHost([datadog])
         dash.start([datadog])
+        datadog.schedule.stop()
     }
 
     func serve(_ routes: [String: String]) {
@@ -155,12 +157,14 @@ struct DatadogFetchTests {
         let stored = try #require(dash.testSynced.records(kind: "datadog.api", scope: datadog.storeScope).first)
         #expect(stored.value["data"]?["truncated"] == true)
         #expect(stored.value.jsonString().utf8.count < 201_000)
-        let before = StubHTTP.requests(stub).count
+        // The key check at start may still be under way: count the rest.
+        let sent = { StubHTTP.requests(stub).filter { !["/api/v1/validate", "/api/v2/current_user"].contains($0.url?.path() ?? "") }.count }
+        let before = sent()
         for bad in ["https://evil.example/api/v1/x", "/v1/monitor", "/api/../oauth"] {
             await #expect(throws: ToolError.self) { _ = try await dash.fetch("datadog.api", ["path": .string(bad)]) }
             await #expect(throws: ToolError.self) { _ = try await dash.runTool("datadog_api_read", ["path": .string(bad)]) }
         }
-        #expect(StubHTTP.requests(stub).count == before)
+        #expect(sent() == before)
     }
 
     @Test func recordsArePerSite() async throws {
@@ -171,6 +175,47 @@ struct DatadogFetchTests {
     }
 
     // MARK: No network for Dashii and agents
+
+    @Test func theMonitorsWidgetShowsWhatTheScheduleFetched() async throws {
+        serve(["/api/v1/monitor/search": #"{"monitors": [{"id": 2, "name": "Disk", "status": "Warn"}]}"#])
+        let feature = DatadogMonitorsFeature()
+        let both = try TestHost([datadog, feature])
+        both.start([datadog, feature])
+        datadog.schedule.stop()
+        defer { feature.stop() }
+        #expect(datadog.schedule.items.filter { datadog.schedule.isOn($0) }.map(\.fetcher) == ["datadog.monitors"])
+        await datadog.schedule.runDue()
+        #expect(feature.monitors.map(\.name) == ["Disk"] && feature.lastUpdated != nil && feature.error == nil)
+
+        serve(["/api/v1/monitor/search": #"{"monitors": [{"id": 2, "name": "Disk", "status": "Warn"}, {"id": 1, "name": "Latency", "status": "Alert"}]}"#])
+        datadog.now = { .now.addingTimeInterval(120) }
+        await feature.refresh()
+        #expect(feature.monitors.map(\.name) == ["Latency", "Disk"])
+        #expect(both.activity.events.filter { $0.kind == "datadog.alert" }.map(\.title) == ["Datadog: Latency is alerting"])
+        // The feature asks nothing of Datadog itself: only the fetcher's search goes out.
+        let paths: Set<String> = Set(StubHTTP.requests(stub).compactMap { $0.url?.path() })
+        #expect(paths.isSubset(of: ["/api/v1/monitor/search", "/api/v1/validate", "/api/v2/current_user"]))
+
+        let bare = DatadogIntegration(defaults: UserDefaults(suiteName: "dd-bare-\(UUID())")!, secret: { _ in nil }, session: StubHTTP.session)
+        let other = try TestHost([bare])
+        other.start([bare])
+        bare.schedule.stop()
+        await bare.schedule.runNow("monitors")
+        #expect(bare.schedule.status["monitors"]?.error == "Add the API key and the application key first.")
+    }
+
+    @Test func aRateLimitPausesFetching() async throws {
+        StubHTTP.serve(stub) { request in
+            request.url?.path() == "/api/v1/validate" ? (200, Data(#"{"valid": true}"#.utf8), [:]) : (429, Data(#"{"errors": ["Rate limit"]}"#.utf8), [:])
+        }
+        defer { IngestRateLimit.resume(service: "Datadog", scope: datadog.storeScope) }
+        await #expect(throws: (any Error).self) { _ = try await dash.fetch("datadog.monitors") }
+        let sent = { StubHTTP.requests(stub).filter { !["/api/v1/validate", "/api/v2/current_user"].contains($0.url?.path() ?? "") }.count }
+        let calls = sent()
+        #expect(datadog.syncBlocked?.hasPrefix("Datadog's rate limit is used up until") == true)
+        await #expect(throws: (any Error).self) { _ = try await dash.fetch("datadog.hosts") }
+        #expect(sent() == calls)
+    }
 
     @Test func noToolDashiiGetsCallsDatadog() async throws {
         let values: [String: JSONValue] = ["id": "1", "query": "service:billing-api", "path": "/api/v1/downtime", "filter": "env:prod"]

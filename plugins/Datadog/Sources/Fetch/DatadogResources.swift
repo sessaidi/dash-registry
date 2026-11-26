@@ -1,9 +1,11 @@
 import DashKit
 import Foundation
+import Ingestor
 
 /// Something Dash can fetch from Datadog and read back: the fetcher `datadog.<what>` calls the API
 /// and stores the answer; the reader (same input, the old live tool's name) returns it with its
-/// freshness, or says to fetch first.
+/// freshness, or says to fetch first. Plain lists are routes Ingestor fetches and maps; the rest
+/// (time windows, filters, Datadog's strict query encoding) are loads.
 struct DatadogResource {
     let what: String
     /// What it is, for Dashii (the fetcher's summary and the reader's description).
@@ -16,8 +18,10 @@ struct DatadogResource {
     var freshFor: Duration = .seconds(5 * 60)
     /// The reader's name when it isn't `datadog_<what>`.
     var reader: String?
-    /// Calls Datadog and returns the answer that gets stored.
-    let load: @MainActor (DatadogIntegration, JSONValue) async throws -> JSONValue
+    /// The endpoint, when Ingestor fetches it itself.
+    var route: IngestRoute?
+    /// Calls Datadog (through `ingestClient`) and returns the answer that gets stored, when there's no route.
+    var load: @MainActor (DatadogIntegration, JSONValue) async throws -> JSONValue = { _, _ in .null }
 
     var fetcherName: String { "datadog." + what }
     var readerName: String { reader ?? "datadog_" + what }
@@ -94,9 +98,8 @@ extension DatadogIntegration {
                 return Self.limited(try await datadog.get("/api/v1/dashboard/\(id)"))
             },
             DatadogResource(what: "slos", summary: "Service level objectives: name, type, targets, tags, and the current status where Datadog reports it.",
-                            properties: ["query": JSONSchema.string("SLO search, e.g. service:api.")], queryShaped: true, freshFor: .seconds(15 * 60)) { datadog, input in
-                Self.limited(try await datadog.get("/api/v1/slo", ["query": input["query"]?.string, "limit": "100"]))
-            },
+                            properties: ["query": JSONSchema.string("SLO search, e.g. service:api.")], queryShaped: true, freshFor: .seconds(15 * 60),
+                            route: IngestRoute("/api/v1/slo", query: ["limit": "100", "query": .input("query")])),
             DatadogResource(what: "slo_history", summary: "An SLO's history over the last days: SLI value, error budget remaining, and per-group detail.",
                             properties: ["id": JSONSchema.string("SLO id."), "days": JSONSchema.integer("Days back (default 7, at most 90).")],
                             required: ["id"], freshFor: .seconds(15 * 60)) { datadog, input in
@@ -109,14 +112,12 @@ extension DatadogIntegration {
             DatadogResource(what: "hosts", summary: "Hosts reporting to Datadog: name, aliases, apps, tags, up and muted state.",
                             properties: ["filter": JSONSchema.string("Host name, alias or tag filter, e.g. env:prod."),
                                          "limit": JSONSchema.integer("How many (default 100, at most 1000).")],
-                            queryShaped: true, freshFor: .seconds(15 * 60)) { datadog, input in
-                let result = try await datadog.get("/api/v1/hosts", ["filter": input["filter"]?.string, "count": String(min(max(input["limit"]?.int ?? 100, 1), 1000))])
-                return Self.limited(.array((result["host_list"]?.array ?? []).map { host in
-                    ["name": host["host_name"] ?? host["name"] ?? .null, "aliases": host["aliases"] ?? .null, "apps": host["apps"] ?? .null,
-                     "up": host["up"] ?? .null, "muted": host["is_muted"] ?? .null, "tags": host["tags_by_source"] ?? .null,
-                     "last_reported": host["last_reported_time"] ?? .null]
-                }))
-            },
+                            queryShaped: true, freshFor: .seconds(15 * 60),
+                            route: IngestRoute("/api/v1/hosts", query: ["count": .compute { String(min(max($0["limit"]?.int ?? 100, 1), 1000)) }, "filter": .input("filter")],
+                                               items: "host_list", map: IngestMapper([
+                                                   "name": "host_name|name", "aliases": "aliases", "apps": "apps", "up": "up", "muted": "is_muted",
+                                                   "tags": "tags_by_source", "last_reported": "last_reported_time",
+                                               ]))),
             DatadogResource(what: "services", summary: "Services in the Datadog service catalog (APM): name, team, contacts, links, languages and tier.",
                             properties: ["query": JSONSchema.string("Text in the service name.")], queryShaped: true, freshFor: .seconds(3600)) { datadog, input in
                 let text = input["query"]?.string?.lowercased()
@@ -132,7 +133,7 @@ extension DatadogIntegration {
             DatadogResource(what: "api", summary: "Any Datadog API path (GET only) when no other Datadog fetcher fits, e.g. /api/v1/downtime?current_only=true. The answer is stored cut to 200 KB.",
                             properties: ["path": JSONSchema.string("Path with query, starting with /api/, e.g. /api/v1/downtime?current_only=true.")],
                             required: ["path"], queryShaped: true, reader: "datadog_api_read") { datadog, input in
-                try await datadog.requireConnection().get(try Self.apiPath(input), service: "Datadog")
+                try await datadog.ingestClient.json(try Self.apiPath(input))
             },
         ]
     }

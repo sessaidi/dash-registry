@@ -1,11 +1,12 @@
 import DashKit
 import DashKitUI
 import Foundation
+import Ingestor
 import Observation
 import SwiftUI
 
-/// The Monitors feature: Datadog monitors that aren't OK, refreshed every minute, with activity
-/// when one starts alerting.
+/// The Monitors feature: the Datadog monitors that aren't OK, as Datadog's schedule fetches them
+/// (every minute by default), with activity when one starts alerting. It makes no request itself.
 @MainActor
 @Observable
 final class DatadogMonitorsFeature: DashExtension {
@@ -18,14 +19,12 @@ final class DatadogMonitorsFeature: DashExtension {
         category: .monitoring, tags: ["datadog", "monitors", "alerts"], minimumDashKit: "2.4.0")
     let requires = ["datadog"]
 
-    static let interval: Duration = .seconds(60)
-
     private(set) var monitors: [DatadogMonitor] = []
     private(set) var error: String?
     private(set) var lastUpdated: Date?
     private(set) var loading = false
     @ObservationIgnored private(set) weak var host: (any ExtensionContext)?
-    @ObservationIgnored private var poll: Task<Void, Never>?
+    @ObservationIgnored private var observer: (any NSObjectProtocol)?
 
     var widgets: [WidgetType] { [WidgetType(DatadogMonitorsWidget.self)] }
 
@@ -33,45 +32,48 @@ final class DatadogMonitorsFeature: DashExtension {
 
     func start(host: any ExtensionContext) {
         self.host = host
-        poll?.cancel()
-        poll = Task { [weak self] in
-            while !Task.isCancelled {
-                await self?.refresh()
-                try? await Task.sleep(for: Self.interval)
-            }
+        reload()
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = NotificationCenter.default.addObserver(forName: IngestNotification.name, object: nil, queue: .main) { [weak self] note in
+            guard note.userInfo?["fetcher"] as? String == "datadog.monitors" else { return }
+            MainActor.assumeIsolated { self?.reload() }
         }
     }
 
     func stop() {
-        poll?.cancel()
-        poll = nil
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
     }
 
-    func refresh() async {
+    /// Reads the monitors Datadog stored, and announces each that started alerting since the last read.
+    func reload() {
         guard let datadog, datadog.isConnected else {
             error = nil
             monitors = []
             return
         }
+        error = datadog.schedule.status["monitors"]?.error
+        guard let stored = datadog.storedMonitors() else { return }
+        let current = stored.monitors.sorted { ($0.severity, $0.name) < ($1.severity, $1.name) }
+        // A monitor that wasn't alerting at the last read and is now.
+        if lastUpdated != nil, stored.syncedAt != lastUpdated, let host {
+            let before = Set(monitors.filter { $0.severity == 0 }.map(\.id))
+            for monitor in current where monitor.severity == 0 && !before.contains(monitor.id) {
+                host.emit("datadog.alert", from: self, title: "Datadog: \(monitor.name) is alerting",
+                          link: monitorURL(monitor)?.absoluteString, importance: .notable)
+            }
+        }
+        monitors = current
+        lastUpdated = stored.syncedAt
+    }
+
+    /// Fetches the monitors now, through Datadog's schedule, then reads them.
+    func refresh() async {
+        guard let datadog, datadog.isConnected else { return reload() }
         loading = true
         defer { loading = false }
-        do {
-            let current = DatadogMonitor.list(try await datadog.get("/api/v1/monitor/search", ["query": #"status:(alert OR warn OR "no data")"#, "per_page": "100"]))
-                .sorted { ($0.severity, $0.name) < ($1.severity, $1.name) }
-            // A monitor that wasn't alerting at the last check and is now.
-            if lastUpdated != nil, let host {
-                let before = Set(monitors.filter { $0.severity == 0 }.map(\.id))
-                for monitor in current where monitor.severity == 0 && !before.contains(monitor.id) {
-                    host.emit("datadog.alert", from: self, title: "Datadog: \(monitor.name) is alerting",
-                              link: monitorURL(monitor)?.absoluteString, importance: .notable)
-                }
-            }
-            monitors = current
-            error = nil
-            lastUpdated = .now
-        } catch {
-            self.error = error.localizedDescription
-        }
+        await datadog.schedule.runNow("monitors")
+        reload()
     }
 
     func monitorURL(_ monitor: DatadogMonitor) -> URL? {

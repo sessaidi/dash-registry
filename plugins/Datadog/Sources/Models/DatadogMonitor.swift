@@ -20,6 +20,22 @@ struct DatadogMonitor: Identifiable, Equatable, Sendable {
         }
     }
 
+    /// A monitor as Dash stored it (`json`).
+    init?(json item: JSONValue) {
+        guard let id = item["id"]?.int else { return nil }
+        self.init(id: id, name: item["name"]?.string ?? "Monitor \(id)", status: item["status"]?.string ?? "Unknown", type: item["type"]?.string ?? "",
+                  tags: (item["tags"]?.array ?? []).compactMap(\.string), lastTriggered: item["last_triggered"]?.string.flatMap { try? Date($0, strategy: .iso8601) })
+    }
+
+    init(id: Int, name: String, status: String, type: String, tags: [String], lastTriggered: Date?) {
+        self.id = id
+        self.name = name
+        self.status = status
+        self.type = type
+        self.tags = tags
+        self.lastTriggered = lastTriggered
+    }
+
     /// Alert first, then Warn, No Data, then the rest.
     var severity: Int {
         switch status.lowercased() {

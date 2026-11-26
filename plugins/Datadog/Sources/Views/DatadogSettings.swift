@@ -1,8 +1,9 @@
 import DashKit
 import DashKitUI
+import Ingestor
 import SwiftUI
 
-/// The Datadog pane in Settings/Extensions: site, keys and status.
+/// The Datadog pane in Settings/Extensions: site, keys and status, and what's kept fetched.
 struct DatadogSettings: View {
     @Bindable var integration: DatadogIntegration
 
@@ -27,6 +28,8 @@ struct DatadogSettings: View {
             } footer: {
                 Text("Keys come from Organization Settings › API Keys and Application Keys. Give the application key read-only scopes: Dash only reads (monitors, metrics, logs, events, incidents, dashboards, SLOs, hosts, services) and never changes Datadog.")
             }
+            IngestScheduleSection(integration.schedule, footer: "While Dash runs, it fetches these from Datadog on their cycle, so widgets, Dashii and agents find them stored. "
+                                  + "Anything else is fetched when something needs it. A used-up rate limit pauses fetching until it resets.")
         }
         .formStyle(.grouped)
     }

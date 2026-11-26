@@ -1,6 +1,7 @@
 import DashKit
 import DashKitUI
 import Foundation
+import Ingestor
 import Observation
 import SwiftUI
 
@@ -40,6 +41,8 @@ final class DatadogIntegration: Integration {
     }
     private(set) var account: String?
     private(set) var lastError: String?
+    /// What's fetched in the background, and how often.
+    let schedule: IngestSchedule
     /// Bumped when a key changes, so views re-read `isConnected`.
     private var keysVersion = 0
 
@@ -50,6 +53,10 @@ final class DatadogIntegration: Integration {
         readSecret = secret ?? { store.read($0) }
         self.session = session
         site = defaults.string(forKey: "datadog.site") ?? "datadoghq.com"
+        schedule = IngestSchedule(prefix: "datadog", defaults: defaults)
+        schedule.items = syncItems
+        schedule.blocked = { [weak self] in self?.syncBlocked }
+        schedule.clock = { [weak self] in self?.now() ?? .now }
     }
 
     private func key(_ name: String) -> String? {
@@ -72,7 +79,12 @@ final class DatadogIntegration: Integration {
 
     func start(host: any ExtensionContext) {
         self.host = host
+        schedule.start(host: host)
         Task { await verify() }
+    }
+
+    func stop() {
+        schedule.stop()
     }
 
     func prepare(host: any ExtensionContext) async throws {
@@ -113,9 +125,9 @@ final class DatadogIntegration: Integration {
         return connection
     }
 
-    /// A GET with query parameters, encoded strictly (Datadog queries contain `+`, `:` and `&`).
+    /// A GET with query parameters, encoded strictly (Datadog queries contain `+`, `:` and `&`), through `ingestClient`.
     func get(_ path: String, _ query: [String: String?] = [:]) async throws -> JSONValue {
-        try await requireConnection().get(Self.path(path, query), service: name)
+        try await ingestClient.json(Self.path(path, query))
     }
 
     /// Logs search is a POST but only reads; it's the one POST this integration sends.
