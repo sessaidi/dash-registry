@@ -20,7 +20,7 @@ struct AtlassianFetchTests {
 
     nonisolated static let issue = #"{"key":"KAN-12","fields":{"summary":"Fix login","status":{"name":"In Progress"},"issuetype":{"name":"Bug"},"priority":{"name":"High"},"assignee":{"displayName":"Ada"},"reporter":{"displayName":"Bob"},"updated":"2026-11-10T10:00:00.000+0000","labels":["auth"],"description":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Users can't sign in. Set "},{"type":"text","text":"DB_PASSWORD=hunter2secret","marks":[{"type":"code"}]}]},{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"iOS"}]}]},{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"web","marks":[{"type":"strong"}]}]}]}]}]},"subtasks":[{"key":"KAN-13","fields":{"summary":"Test","status":{"name":"To Do"}}}],"issuelinks":[{"type":{"inward":"is blocked by","outward":"blocks"},"inwardIssue":{"key":"CAP-1","fields":{"summary":"Gateway","status":{"name":"Done"}}}}],"comment":{"total":1,"comments":[{"author":{"displayName":"Ada"},"created":"2026-11-10","body":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"On it"}]}]}}]}}}"#
     nonisolated static let page = #"{"id":"12345","title":"Runbook","space":{"key":"OPS","name":"Ops"},"version":{"number":7,"when":"2026-11-01T10:00:00Z","by":{"displayName":"Ada"}},"_links":{"webui":"/spaces/OPS/pages/12345"},"metadata":{"labels":{"results":[{"name":"oncall"}]}},"ancestors":[{"id":"1","title":"Ops home"}],"body":{"storage":{"value":"<p>Hello &amp; bye. Token ghp_abcdefghijklmnopqrstuvwxyz0123456789</p>"}}}"#
-    nonisolated static let search = #"{"issues":[{"key":"KAN-1","fields":{"summary":"Token ghp_abcdefghijklmnopqrstuvwxyz0123456789 leaked","status":{"name":"To Do"},"priority":{"name":"High"},"updated":"2026-11-01T10:00:00.000+0000"}}]}"#
+    nonisolated static let search = #"{"issues":[{"id":"10001","key":"KAN-1","fields":{"summary":"Token ghp_abcdefghijklmnopqrstuvwxyz0123456789 leaked","status":{"id":"1","name":"To Do","statusCategory":{"key":"new"}},"priority":{"name":"High"},"labels":["auth"],"updated":"2026-11-01T10:00:00.000+0000"}}]}"#
 
     nonisolated static let cases: [Case] = [
         Case(fetcher: "confluence.search", input: ["query": "c++ \"deploy\"", "space": "ENG"],
@@ -120,7 +120,7 @@ struct AtlassianFetchTests {
         #expect(!answer.jsonString().contains("hunter2secret") && !answer.jsonString().contains("ghp_abcdefghij"))
     }
 
-    @Test func requestsMatchTheOldTools() async throws {
+    @Test func requestsAskForWhatTheReadersShow() async throws {
         defer { sandbox.cleanUp() }
         serve(["/wiki/rest/api/search": #"{"results":[]}"#, "/rest/api/3/search/jql": #"{"issues":[]}"#, "/wiki/rest/api/content/12345": Self.page])
         _ = try await fetch("confluence.page", ["id": "12345"])
@@ -134,15 +134,18 @@ struct AtlassianFetchTests {
         #expect(items.first { $0.name == "cql" }?.value == #"siteSearch ~ "c++ \"deploy\"" AND type = page AND space = "ENG""#)
         #expect(items.first { $0.name == "limit" }?.value == "15")
 
+        func query(_ request: URLRequest?) -> [String: String] {
+            Dictionary(uniqueKeysWithValues: (request?.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []).map { ($0.name, $0.value ?? "") })
+        }
         _ = try await fetch("jira.my_issues")
-        let mine = try #require(StubURLProtocol.requests(site).last)
-        #expect(mine.request.httpMethod == "POST" && mine.request.value(forHTTPHeaderField: "Content-Type") == "application/json")
-        #expect(try JSONValue.parse(try #require(mine.body)) == [
-            "jql": "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC", "fields": ["summary", "status", "priority", "updated"], "maxResults": 50,
+        let mine = try #require(StubURLProtocol.requests(site).last?.request)
+        #expect(mine.httpMethod == "GET" && query(mine) == [
+            "jql": "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC", "fields": AtlassianIntegration.hitFields, "maxResults": "50",
         ])
         _ = try await fetch("jira.search", ["jql": "project = KAN"])
-        let body = try JSONValue.parse(try #require(StubURLProtocol.requests(site).last?.body))
-        #expect(body["jql"] == "project = KAN" && body["maxResults"] == 25)
+        #expect(query(StubURLProtocol.requests(site).last?.request) == ["jql": "project = KAN", "fields": AtlassianIntegration.hitFields, "maxResults": "25"])
+        _ = try await fetch("jira.search", ["jql": "project = KAN", "limit": 500])
+        #expect(query(StubURLProtocol.requests(site).last?.request)["maxResults"] == "50")
     }
 
     @Test func readersFlagStaleDataAndOfflineKeepsTheCopy() async throws {
@@ -159,12 +162,17 @@ struct AtlassianFetchTests {
         #expect(try await run("jira_issue", ["key": "KAN-12"])["summary"] == "Fix login")
     }
 
-    @Test func recordsFromEarlierVersionsStayReadable() async throws {
+    @Test func recordsFromEarlierVersionsAreDropped() async throws {
         defer { sandbox.cleanUp() }
-        // 1.6 kept a page read by Dashii under its id; 1.7 reads the same record.
-        mirror.upsert([SyncedRecord(kind: "confluence.page", scope: site, key: "77", value: ["id": "77", "title": "Old"], source: "atlassian", updatedAt: clock.now)])
-        let page = try await run("confluence_get_page", ["id": "77"])
-        #expect(page["title"] == "Old" && page["stale"] == false)
+        // 1.7 kept a page under its id and each search hit on its own; its searches had today's shape.
+        let search = SyncedRecord(kind: "jira.search", scope: site, key: (["jql": "project = KAN"] as JSONValue).queryKey,
+                                  value: ["input": ["jql": "project = KAN"], "data": [["key": "KAN-1"]]], source: "atlassian", updatedAt: clock.now)
+        mirror.upsert([SyncedRecord(kind: "confluence.page", scope: site, key: "77", value: ["id": "77", "title": "Old"], source: "atlassian", updatedAt: clock.now),
+                       SyncedRecord(kind: "jira.hit", scope: site, key: "KAN-1", value: ["key": "KAN-1"], source: "atlassian", updatedAt: clock.now), search])
+        atlassian.dropRetiredRecords()
+        #expect(mirror.records(kind: "confluence.page", scope: site).isEmpty && mirror.records(kind: "jira.hit", scope: site).isEmpty)
+        #expect(try await run("confluence_get_page", ["id": "77"])["fetched"] == false)
+        #expect(try await run("jira_jql_search", ["jql": "project = KAN"])["items"] == [["key": "KAN-1"]])
     }
 
     @Test func inputsAreChecked() async throws {
@@ -178,22 +186,21 @@ struct AtlassianFetchTests {
         #expect(try await run("jira_issue", ["key": "KAN-12", "fresh": true])["summary"] == "Fix login")
     }
 
-    @Test func searchesRememberHitsAndExpireAfterADay() async throws {
+    @Test func searchesAreSearchableOfflineAndExpireAfterADay() async throws {
         defer { sandbox.cleanUp() }
         serve(["/rest/api/3/search/jql": Self.search])
         _ = try await fetch("jira.search", ["jql": "project = KAN"])
-        #expect(mirror.records(kind: "jira.hit", scope: site).map(\.key) == ["KAN-1"])
         let cached = try await run("atlassian_cached", ["text": "leaked"])
-        #expect(cached[0]?["key"] == "KAN-1" && cached[0]?["kind"] == "jira.hit")
+        #expect(cached[0]?["key"] == "KAN-1" && cached[0]?["kind"] == "jira.search" && cached[0]?["status"] == "To Do")
         #expect(try await run("atlassian_cached", ["text": "nothing like it"]) == [])
 
         clock.now += 2 * 86_400
         _ = try await fetch("jira.search", ["jql": "project = WEB"])
         #expect(mirror.records(kind: "jira.search", scope: site).map { $0.value["input"]?["jql"] } == ["project = WEB"])
 
-        #expect(atlassian.cachedCount("jira.search") == 1 && atlassian.cachedCount("jira.hit") == 1)
+        #expect(atlassian.cachedCount("jira.search") == 1)
         atlassian.clearCache()
-        #expect(atlassian.cachedCount("jira.search") == 0 && atlassian.cachedCount("jira.hit") == 0)
+        #expect(atlassian.cachedCount("jira.search") == 0)
     }
 
     @Test func fetchersNeedTheSite() async throws {
@@ -230,10 +237,11 @@ struct AtlassianFetchTests {
 
     @Test func fetchedDataIsQueryable() async throws {
         defer { sandbox.cleanUp() }
-        serve(["/rest/api/3/issue/KAN-12": Self.issue])
+        serve(["/rest/api/3/issue/KAN-12": Self.issue,
+               "/rest/api/3/search/jql": #"{"issues":[{"key":"KAN-99","fields":{"summary":"Other","status":{"name":"To Do"}}},{"key":"KAN-12","fields":{}}]}"#])
+        _ = try await fetch("jira.search", ["jql": "project = KAN"])
+        clock.now += 3600
         _ = try await fetch("jira.issue", ["key": "KAN-12"])
-        mirror.upsert([SyncedRecord(kind: "jira.hit", scope: site, key: "KAN-99", value: ["key": "KAN-99", "summary": "Other", "status": "To Do"],
-                                    source: "atlassian", updatedAt: clock.now.addingTimeInterval(-3600))])
 
         let engine = QueryEngine(datasets: atlassian.datasets)
         let rows = try await engine.run("from jira_cache | sort key | select key, full, priority, stale").rows

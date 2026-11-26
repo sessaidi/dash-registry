@@ -1,22 +1,20 @@
 import DashKit
 import Foundation
+import Ingestor
 
 /// What Dash fetched from Jira and Confluence is kept in its mirror of online data
-/// (`host.synced`), only what was asked for. Online stays the source of truth: a record is fresh
-/// for `cacheMinutes`, then readers flag it stale until it's fetched again. Every stored value
-/// goes through `Sanitizer` first.
+/// (`host.synced`), only what was asked for. Online stays the source of truth: a
+/// record is fresh for `cacheMinutes`, then readers flag it stale until it's fetched again. Every
+/// stored value goes through `Sanitizer` first.
 extension AtlassianIntegration {
-    /// Mirror kinds and what Settings calls them.
+    /// Stored kinds and what Settings calls them.
     static let cacheKinds: [(kind: String, label: String)] = [
         ("confluence.doc", "Confluence docs (knowledge)"), ("confluence.page", "Confluence pages"), ("confluence.search", "Confluence searches"),
-        ("confluence.hit", "Confluence search hits"), ("confluence.children", "Confluence child lists"),
-        ("confluence.attachments", "Confluence attachment lists"), ("confluence.spaces", "Confluence space lists"),
-        ("jira.issue", "Jira issues"), ("jira.search", "Jira searches"), ("jira.my_issues", "Jira issues assigned to me"), ("jira.hit", "Jira search hits"), ("jira.comments", "Jira comment lists"),
-        ("jira.changelog", "Jira changelogs"), ("jira.projects", "Jira project lists"),
+        ("confluence.children", "Confluence child lists"), ("confluence.attachments", "Confluence attachment lists"),
+        ("confluence.spaces", "Confluence space lists"),
+        ("jira.issue", "Jira issues"), ("jira.search", "Jira searches"), ("jira.my_issues", "Jira issues assigned to me"),
+        ("jira.comments", "Jira comment lists"), ("jira.changelog", "Jira changelogs"), ("jira.projects", "Jira project lists"),
     ]
-
-    /// What `atlassian_cached` looks through: not the stored search answers, whose hits are kept one by one.
-    static let lookupKinds = cacheKinds.map(\.kind).filter { !["confluence.search", "jira.search", "jira.my_issues"].contains($0) }
 
     /// Records are per site.
     var cacheScope: String { siteURL?.host() ?? "atlassian" }
@@ -28,8 +26,9 @@ extension AtlassianIntegration {
 
     func cachedCount(_ kind: String) -> Int { mirror?.records(kind: kind, scope: cacheScope).count ?? 0 }
 
-    /// Forgets everything cached for this site (online data is untouched).
+    /// Forgets everything stored for this site, and the site's ETags (online data is untouched).
     func clearCache() {
-        for (kind, _) in Self.cacheKinds { mirror?.replace(kind: kind, scope: cacheScope, with: []) }
+        try? ingestor.clear(ingestResources)
+        mirror?.replace(kind: Self.docKind, scope: cacheScope, with: [])
     }
 }

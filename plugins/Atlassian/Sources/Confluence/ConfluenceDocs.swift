@@ -1,5 +1,6 @@
 import DashKit
 import Foundation
+import Ingestor
 
 /// Confluence pages kept in Dash's database for Dashii and the knowledge graph. The integration
 /// fetches them on request (`confluence.pages`): Dash asks for the pages that mention each of the
@@ -38,8 +39,7 @@ extension AtlassianIntegration {
         let found = try await get("/wiki/rest/api/search",
                                   query: [URLQueryItem(name: "cql", value: cql), URLQueryItem(name: "limit", value: String(min(max(limit, 1), 50))),
                                           // The version: a page's body is fetched again only when it changed.
-                                          URLQueryItem(name: "expand", value: "content.version")],
-                                  service: "Confluence")
+                                          URLQueryItem(name: "expand", value: "content.version")])
         var stored = 0, unchanged = 0
         var pages: [JSONValue] = []
         var keys: [String] = []
@@ -53,8 +53,7 @@ extension AtlassianIntegration {
                 unchanged += 1
             } else {
                 let page = try await get("/wiki/rest/api/content/\(id)",
-                                         query: [URLQueryItem(name: "expand", value: "body.storage,version,space,metadata.labels")],
-                                         service: "Confluence")
+                                         query: [URLQueryItem(name: "expand", value: "body.storage,version,space,metadata.labels")])
                 record = Self.docRecord(page, site: siteURL?.absoluteString ?? "")
                 stored += 1
             }
@@ -63,9 +62,8 @@ extension AtlassianIntegration {
             pages.append(["id": .string(id), "title": record["title"] ?? .null, "url": record["url"] ?? .null])
             keys.append(Self.docKind + "/" + id)
         }
-        return Self.receipt(stored: stored, unchanged: unchanged, keys: keys, syncedAt: now(),
-                            readWith: "knowledge search (kind doc), or `from confluence_docs` in DashQL")
-            .merging(["pages": .array(pages)])
+        return IngestReceipt(stored: stored, unchanged: unchanged, keys: keys, syncedAt: now(),
+                             readWith: "knowledge search (kind doc), or `from confluence_docs` in DashQL", extra: ["pages": .array(pages)]).json
     }
 
     /// A page as stored: its text as Markdown, cut at `docLimit`.

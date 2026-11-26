@@ -1,5 +1,6 @@
 import DashKit
 import DashKitUI
+import Ingestor
 import SwiftUI
 
 /// How long fetched data stays fresh, what's stored, and a way to forget it.
@@ -33,6 +34,8 @@ struct AtlassianCacheSection: View {
             Text("Only what Dashii asked Dash to fetch is kept, in Dash's database, with secrets removed. Jira and Confluence stay the source of truth: older data is marked stale, and Dashii fetches it again when a question needs it.")
         }
         .onAppear(perform: reload)
+        // Counts follow every fetch.
+        .onReceive(NotificationCenter.default.publisher(for: IngestNotification.name)) { _ in reload() }
     }
 
     private func reload() {

@@ -1,6 +1,7 @@
 import DashKit
 import DashKitUI
 import Foundation
+import Ingestor
 import Observation
 import SwiftUI
 
@@ -82,6 +83,7 @@ final class AtlassianIntegration: Integration {
 
     func start(host: any ExtensionContext) {
         mirror = host.synced
+        dropRetiredRecords()
         Task { await verify() }
     }
 
@@ -110,26 +112,10 @@ final class AtlassianIntegration: Integration {
         return connection
     }
 
-    /// GET `path` with a query string and parse JSON.
-    func get(_ path: String, query: [URLQueryItem], service: String) async throws -> JSONValue {
-        let connection = try requireConnection()
-        guard let base = connection.url(path), var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
-            throw ToolError("Bad path \(path)")
-        }
-        components.queryItems = query
-        // URLComponents leaves "+" alone, which servers read as a space.
-        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        guard let url = components.url else { throw ToolError("Bad query for \(path)") }
-        let (data, _) = try await connection.send(URLRequest(url: url), service: service)
-        return data.isEmpty ? .null : try JSONValue.parse(data)
-    }
-
-    /// POST a JSON body to `path` and parse JSON.
-    func post(_ path: String, body: JSONValue, service: String) async throws -> JSONValue {
-        let connection = try requireConnection()
-        guard let url = connection.url(path) else { throw ToolError("Bad path \(path)") }
-        let (data, _) = try await connection.send(try HTTP.request(url, method: "POST", body: body), service: service)
-        return data.isEmpty ? .null : try JSONValue.parse(data)
+    /// GET `path` with a query string and parse JSON, through Ingestor's client (retries, rate limits).
+    func get(_ path: String, query: [URLQueryItem]) async throws -> JSONValue {
+        let pairs = query.map { "\($0.name)=\(($0.value ?? "").addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")" }
+        return try await ingestClient.json(pairs.isEmpty ? path : path + "?" + pairs.joined(separator: "&"))
     }
 
     // MARK: Confluence
@@ -147,9 +133,4 @@ final class AtlassianIntegration: Integration {
     // MARK: Jira
 
     static let myIssuesJQL = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"
-
-    /// Body of the `jira_myself_issues` search (POST /rest/api/3/search/jql).
-    static var myIssuesBody: JSONValue {
-        ["jql": .string(myIssuesJQL), "fields": ["summary", "status", "priority", "updated"], "maxResults": 50]
-    }
 }
