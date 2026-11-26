@@ -36,8 +36,8 @@ targets:
       properties:
         CFBundleExecutable: "$(EXECUTABLE_NAME)"
         DashPluginID: jira-board
-        DashPluginVersion: "1.15.0"
-        DashKitMinimumVersion: "2.0.0"
+        DashPluginVersion: "1.16.0"
+        DashKitMinimumVersion: "2.4.0"
     settings:
       base:
         WRAPPER_EXTENSION: dashplugin
