@@ -24,6 +24,12 @@ Settings › GitLab:
 - **Personal access token**: stored in the Keychain.
 - **Check**: calls `GET /user`. The status shows your username.
 - **Watched projects**: `group/project` paths (subgroups allowed), one per line.
+- **Keep fetched**: while Dash runs, it fetches on a schedule. Each line has an on/off switch
+  and an interval, shows when it last ran and what it stored, and has **Run now**. The lines
+  are open merge requests of the watched projects (`gitlab.merge_requests`, every 5 minutes,
+  on), merge requests assigned to you (every 10 minutes, off) and each watched project's tags
+  (hourly, off). The schedule waits while there's no token, and while GitLab's rate limit is
+  used up.
 - **Features using this integration**: lists the installed features that require or
   optionally use `gitlab`.
 
@@ -31,8 +37,10 @@ Settings › GitLab:
 
 Dashii and agents never call GitLab. They read what Dash has stored. When it's missing or stale,
 they ask the integration to fetch it with `data_fetch`, then read it again. Each fetcher calls
-GitLab and stores a sanitized answer (at most 200 KB) in Dash's database, per instance, then
-returns a receipt: `{stored, unchanged, keys, synced_at, read_with}`. Each reader returns the
+GitLab (up to three tries on a dropped connection, a timeout or a server error; the last ETag
+sent; a pause for a minute after a 429, or until the reset time when an answer says the limit is
+used up) and stores a sanitized answer (at most 200 KB) in
+Dash's database, per instance, then returns a receipt: `{stored, unchanged, keys, synced_at, read_with}`. Each reader returns the
 stored answer with `synced_at`, `stale` and `refresh` (the `data_fetch` call that refreshes it).
 If nothing is stored yet, it returns `{"fetched": false, "hint", "refresh"}`. Raw answers are
 kept for a day.
@@ -46,7 +54,8 @@ kept for a day.
 
 `gitlab.api` paths must start with `/` and can't hold a scheme, a host, a `.` or `..` segment or
 whitespace. Tags and ranges go to the release mirror Releases reads (`git.tag`, `git.range`,
-`git.repo` under `gitlab:<project>`). `gitlab_sync_tags` and `gitlab_sync_compare` do the same for
+`git.repo` under `gitlab:<project>`); Releases keeps its own repositories' tags fetched through
+`gitlab.tags`. `gitlab_sync_tags` and `gitlab_sync_compare` do the same for
 other extensions; Dashii and agents never get them (`callsService`).
 
 ## For feature authors
