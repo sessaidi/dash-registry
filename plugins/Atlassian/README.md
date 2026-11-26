@@ -40,8 +40,8 @@ is the old Keychain token.
 
 Dashii and agents never call Jira or Confluence. They read what Dash has stored. When it's
 missing or stale, they ask the integration to fetch it with `data_fetch`, then read it again.
-Each fetcher calls the site (retrying once on a dropped connection, sending the last ETag, and
-pausing for a minute after a 429) and stores a compact, sanitized answer (at most 200 KB) in
+Each fetcher calls the site (up to three tries on a dropped connection, a timeout or a server
+error; the last ETag sent; a pause for a minute after a 429) and stores a compact, sanitized answer (at most 200 KB) in
 Dash's database, per site and per input, then returns a receipt:
 `{stored, unchanged, keys, synced_at, read_with}`.
 Each reader has the old tool's name and input. It returns the stored answer with `synced_at`,
