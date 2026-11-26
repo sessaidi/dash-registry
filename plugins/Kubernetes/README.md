@@ -41,6 +41,11 @@ Settings › Kubernetes:
   `default`.
 - **Server**, **Authentication**, **Trust**: what Dash resolved for the context.
 - **Reload kubeconfig** re-reads the file. **Check** calls `GET /version`.
+- **Keep fetched**: while Dash runs, it fetches on a schedule. Each line has an on/off switch
+  and an interval, shows when it last ran and what it stored, and has **Run now**. The lines
+  are the pods of the namespace (`k8s.pods`, every 5 minutes, on), its warning events (every
+  15 minutes, off) and the namespaces (hourly, off). The schedule waits while the context
+  can't be used or the cluster rejects the credentials.
 
 ## Widgets
 
