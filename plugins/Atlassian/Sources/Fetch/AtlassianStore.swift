@@ -39,6 +39,12 @@ extension AtlassianIntegration {
             case .route(let route):
                 IngestResource(kind: resource.kind, fetcher: resource.fetcher, reader: resource.reader, summary: resource.summary,
                                properties: resource.properties, required: resource.required, queryShaped: resource.queryShaped, route: route)
+            case .load(let load):
+                IngestResource(kind: resource.kind, fetcher: resource.fetcher, reader: resource.reader, summary: resource.summary,
+                               properties: resource.properties, required: resource.required, queryShaped: resource.queryShaped) { [weak self] input in
+                    guard let self else { throw ToolError("Atlassian isn't started.") }
+                    return try await load(self, input)
+                }
             }
         }
     }
@@ -52,10 +58,11 @@ extension AtlassianIntegration {
         Ingestor.readers(ingestResources) { [weak self] in self?.ingestor }
     }
 
-    /// Refuses page ids and issue keys of the wrong shape (they go into paths).
+    /// Refuses page ids, issue keys and issue ids of the wrong shape (they go into paths).
     nonisolated static func validate(_ input: JSONValue) throws {
         if let id = input["id"]?.string, !validPageID(id) { throw ToolError("Page id should be letters and digits, like 123456.") }
         if let key = input["key"]?.string, !validIssueKey(key) { throw ToolError("Issue key should look like KAN-1234.") }
+        if let id = input["issue_id"]?.string, id.isEmpty || !id.allSatisfy(\.isNumber) { throw ToolError("Issue id should be digits, like 10042.") }
     }
 
     /// Up to 1.7, one page or issue was stored as it was under its id, and the issues and pages

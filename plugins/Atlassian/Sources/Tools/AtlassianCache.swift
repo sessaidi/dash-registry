@@ -14,6 +14,7 @@ extension AtlassianIntegration {
         ("confluence.spaces", "Confluence space lists"),
         ("jira.issue", "Jira issues"), ("jira.search", "Jira searches"), ("jira.my_issues", "Jira issues assigned to me"),
         ("jira.comments", "Jira comment lists"), ("jira.changelog", "Jira changelogs"), ("jira.projects", "Jira project lists"),
+        ("jira.boards", "Jira board lists"), ("jira.board", "Jira boards"), ("jira.development", "Jira development panels"),
     ]
 
     /// Records are per site.

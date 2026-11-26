@@ -24,13 +24,14 @@ extension AtlassianIntegration {
     // MARK: Jira
 
     static let issueFields = "summary,status,assignee,reporter,priority,issuetype,description,created,updated,labels,components,fixVersions,parent,subtasks,issuelinks,comment"
-    static let hitFields = "summary,status,assignee,priority,issuetype,updated"
+    static let hitFields = "summary,status,assignee,priority,issuetype,updated,labels"
 
-    /// An issue in a search.
+    /// An issue in a list (searches, a board): what a board shows.
     static func hitMapper(site: String) -> IngestMapper {
         IngestMapper([
-            "key": "key", "summary": "fields.summary", "status": "fields.status.name", "type": "fields.issuetype.name",
-            "priority": "fields.priority.name", "assignee": "fields.assignee.displayName", "updated": "fields.updated",
+            "id": "id", "key": "key", "summary": "fields.summary", "status": "fields.status.name", "status_id": "fields.status.id",
+            "status_category": "fields.status.statusCategory.key", "type": "fields.issuetype.name", "priority": "fields.priority.name",
+            "assignee": "fields.assignee.displayName", "labels": .path("fields.labels", or: []), "updated": "fields.updated",
             "url": .compute { .string(site + "/browse/" + $0.string("key")) },
         ])
     }
@@ -38,7 +39,7 @@ extension AtlassianIntegration {
     /// One issue read in full.
     static func issueMapper(site: String) -> IngestMapper {
         hitMapper(site: site).adding([
-            "reporter": "fields.reporter.displayName", "created": "fields.created", "labels": .path("fields.labels", or: []),
+            "reporter": "fields.reporter.displayName", "created": "fields.created",
             "description": .compute { .string(cut(AtlassianFormats.text(fromADF: $0["fields"]?["description"]))) },
             "components": "fields.components[].name", "fix_versions": "fields.fixVersions[].name",
             "parent": .compute { $0["fields"]?["parent"].map { ["key": $0["key"] ?? .null, "summary": $0["fields"]?["summary"] ?? .null] } ?? .null },

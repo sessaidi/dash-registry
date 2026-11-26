@@ -21,6 +21,7 @@ struct AtlassianFetchTests {
     nonisolated static let issue = #"{"key":"KAN-12","fields":{"summary":"Fix login","status":{"name":"In Progress"},"issuetype":{"name":"Bug"},"priority":{"name":"High"},"assignee":{"displayName":"Ada"},"reporter":{"displayName":"Bob"},"updated":"2026-11-10T10:00:00.000+0000","labels":["auth"],"description":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Users can't sign in. Set "},{"type":"text","text":"DB_PASSWORD=hunter2secret","marks":[{"type":"code"}]}]},{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"iOS"}]}]},{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"web","marks":[{"type":"strong"}]}]}]}]}]},"subtasks":[{"key":"KAN-13","fields":{"summary":"Test","status":{"name":"To Do"}}}],"issuelinks":[{"type":{"inward":"is blocked by","outward":"blocks"},"inwardIssue":{"key":"CAP-1","fields":{"summary":"Gateway","status":{"name":"Done"}}}}],"comment":{"total":1,"comments":[{"author":{"displayName":"Ada"},"created":"2026-11-10","body":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"On it"}]}]}}]}}}"#
     nonisolated static let page = #"{"id":"12345","title":"Runbook","space":{"key":"OPS","name":"Ops"},"version":{"number":7,"when":"2026-11-01T10:00:00Z","by":{"displayName":"Ada"}},"_links":{"webui":"/spaces/OPS/pages/12345"},"metadata":{"labels":{"results":[{"name":"oncall"}]}},"ancestors":[{"id":"1","title":"Ops home"}],"body":{"storage":{"value":"<p>Hello &amp; bye. Token ghp_abcdefghijklmnopqrstuvwxyz0123456789</p>"}}}"#
     nonisolated static let search = #"{"issues":[{"id":"10001","key":"KAN-1","fields":{"summary":"Token ghp_abcdefghijklmnopqrstuvwxyz0123456789 leaked","status":{"id":"1","name":"To Do","statusCategory":{"key":"new"}},"priority":{"name":"High"},"labels":["auth"],"updated":"2026-11-01T10:00:00.000+0000"}}]}"#
+    nonisolated static let board = #"{"name":"Billing board","columnConfig":{"columns":[{"name":"To Do","statuses":[{"id":"1"}]},{"name":"Done","statuses":[{"id":"3"},{"id":"4"}]}]}}"#
 
     nonisolated static let cases: [Case] = [
         Case(fetcher: "confluence.search", input: ["query": "c++ \"deploy\"", "space": "ENG"],
@@ -56,6 +57,19 @@ struct AtlassianFetchTests {
         Case(fetcher: "jira.projects", input: [:],
              routes: ["/rest/api/3/project/search": #"{"values":[{"key":"KAN","name":"Kanban","projectTypeKey":"software","lead":{"displayName":"Ada"}}]}"#],
              path: "/rest/api/3/project/search") { $0["projects"]?[0]?["lead"] == "Ada" },
+        Case(fetcher: "jira.boards", input: ["name": "billing"],
+             routes: ["/rest/agile/1.0/board": #"{"values":[{"id":7,"name":"Billing board","type":"scrum","location":{"projectKey":"KAN"}}]}"#],
+             path: "/rest/agile/1.0/board") { $0["items"]?[0] == ["id": 7, "name": "Billing board", "type": "scrum", "project": "KAN"] },
+        Case(fetcher: "jira.board", input: ["board": 7],
+             routes: ["/rest/agile/1.0/board/7/configuration": board, "/rest/agile/1.0/board/7/sprint": #"{"values":[{"id":3,"name":"Sprint 3"}]}"#,
+                      "/rest/agile/1.0/board/7/sprint/3/issue": search],
+             path: "/rest/agile/1.0/board/7/sprint/3/issue") {
+            $0["columns"] == [["name": "To Do", "status_ids": ["1"]], ["name": "Done", "status_ids": ["3", "4"]]]
+                && $0["sprints"] == [["id": 3, "name": "Sprint 3"]] && $0["issues"]?[0]?["key"] == "KAN-1" && $0["issues"]?[0]?["status_category"] == "new"
+        },
+        Case(fetcher: "jira.development", input: ["issue_id": "10042"],
+             routes: ["/rest/dev-status/latest/issue/summary": #"{"summary":{"pullrequest":{"overall":{"count":2,"state":"MERGED"}}}}"#],
+             path: "/rest/dev-status/latest/issue/summary") { $0["pull_requests"] == 2 && $0["state"] == "MERGED" && $0["issue_id"] == "10042" },
     ]
 
     final class Clock { var now = Date(timeIntervalSince1970: 1_800_000_000) }
@@ -145,7 +159,38 @@ struct AtlassianFetchTests {
         _ = try await fetch("jira.search", ["jql": "project = KAN"])
         #expect(query(StubURLProtocol.requests(site).last?.request) == ["jql": "project = KAN", "fields": AtlassianIntegration.hitFields, "maxResults": "25"])
         _ = try await fetch("jira.search", ["jql": "project = KAN", "limit": 500])
-        #expect(query(StubURLProtocol.requests(site).last?.request)["maxResults"] == "50")
+        #expect(query(StubURLProtocol.requests(site).last?.request)["maxResults"] == "100")
+    }
+
+    @Test func searchesPageUntilTheyHaveTheIssuesAskedFor() async throws {
+        defer { sandbox.cleanUp() }
+        StubURLProtocol.serve(site) { request in
+            let next = request.url?.query()?.contains("nextPageToken=p2") == true
+            let body = next ? #"{"issues":[{"key":"KAN-3","fields":{}}]}"# : #"{"issues":[{"key":"KAN-1","fields":{}},{"key":"KAN-2","fields":{}}],"nextPageToken":"p2"}"#
+            return .init(body: Data(body.utf8))
+        }
+        _ = try await fetch("jira.search", ["jql": "project = KAN", "limit": 150])
+        #expect(try await run("jira_jql_search", ["jql": "project = KAN", "limit": 150])["items"]?.array?.compactMap { $0["key"]?.string } == ["KAN-1", "KAN-2", "KAN-3"])
+        #expect(StubURLProtocol.requests(site).count == 2)
+        _ = try await fetch("jira.search", ["jql": "project = KAN", "limit": 2])
+        #expect(try await run("jira_jql_search", ["jql": "project = KAN", "limit": 2])["items"]?.array?.count == 2)
+        #expect(StubURLProtocol.requests(site).count == 3)
+    }
+
+    @Test func aKanbanBoardShowsItsOpenAndRecentIssues() async throws {
+        defer { sandbox.cleanUp() }
+        StubURLProtocol.serve(site) { request in
+            switch request.url?.path() ?? "" {
+            case "/rest/agile/1.0/board/9/configuration": .init(body: Data(Self.board.utf8))
+            case "/rest/agile/1.0/board/9/issue": .init(body: Data(Self.search.utf8))
+            default: .init(status: 400, body: Data(#"{"errorMessages":["The board does not support sprints"]}"#.utf8))
+            }
+        }
+        _ = try await fetch("jira.board", ["board": 9])
+        let board = try await run("jira_board", ["board": 9])
+        #expect(board["sprints"] == [] && board["issues"]?[0]?["key"] == "KAN-1" && board["name"] == "Billing board")
+        let issues = try #require(StubURLProtocol.requests(site).last?.request.url)
+        #expect(URLComponents(url: issues, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "jql" }?.value == "statusCategory != Done OR resolved >= -14d")
     }
 
     @Test func readersFlagStaleDataAndOfflineKeepsTheCopy() async throws {
@@ -180,6 +225,7 @@ struct AtlassianFetchTests {
         await #expect(throws: ToolError("Issue key should look like KAN-1234.")) { _ = try await run("jira_issue", ["key": "not a key"]) }
         await #expect(throws: ToolError("Page id should be letters and digits, like 123456.")) { _ = try await fetch("confluence.page", ["id": "../../x"]) }
         await #expect(throws: ToolError("Give jql.")) { _ = try await run("jira_jql_search", ["jql": "  "]) }
+        await #expect(throws: ToolError("Issue id should be digits, like 10042.")) { _ = try await fetch("jira.development", ["issue_id": "KAN-12"]) }
         // Same issue, however it's written: one record.
         serve(["/rest/api/3/issue/KAN-12": Self.issue])
         _ = try await fetch("jira.issue", ["key": " kan-12 "])
@@ -253,7 +299,7 @@ struct AtlassianFetchTests {
 
     @Test func noToolDashiiGetsCallsTheSite() async throws {
         defer { sandbox.cleanUp() }
-        let values: [String: JSONValue] = ["id": "12345", "key": "KAN-12", "query": "deploy", "jql": "project = KAN"]
+        let values: [String: JSONValue] = ["id": "12345", "key": "KAN-12", "query": "deploy", "jql": "project = KAN", "board": 7, "issue_id": "10042"]
         #expect(await NetworkSentinel.requests(running: atlassian.tools, values: values) == [])
         // With data stored, the readers still only read.
         serve(Self.cases.reduce(into: [:]) { routes, c in routes.merge(c.routes) { first, _ in first } })

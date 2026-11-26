@@ -4,10 +4,11 @@ import Ingestor
 
 /// Something Dash can fetch from Jira or Confluence and read back: the fetcher calls the site and
 /// stores the compact answer; the reader (same input) returns it with its freshness, or says to
-/// fetch first. Each is a route Ingestor fetches and maps itself.
+/// fetch first. Most are routes Ingestor fetches and maps itself; a board takes several calls.
 struct AtlassianResource {
     enum Source {
         case route(IngestRoute)
+        case load(@MainActor (AtlassianIntegration, JSONValue) async throws -> JSONValue)
     }
 
     /// The fetcher's name, also the stored kind: "confluence.page", "jira.issue".
@@ -26,7 +27,7 @@ struct AtlassianResource {
 }
 
 extension AtlassianIntegration {
-    /// Everything the Atlassian tools used to read online, now fetched into Dash and read there.
+    /// Everything Dashii and features read from Jira and Confluence, fetched into Dash first.
     var resources: [AtlassianResource] {
         let site = siteBase
         let pageID = JSONSchema.string("Page id.")
@@ -94,12 +95,13 @@ extension AtlassianIntegration {
                                            items: "issues", map: hits))),
             AtlassianResource(
                 fetcher: "jira.search", reader: "jira_jql_search",
-                summary: "Jira issues matching a JQL query (read-only), e.g. project = KAN AND status = \"In Progress\" ORDER BY updated DESC: key, summary, status, type, priority, assignee, updated and url, up to 50.",
-                properties: ["jql": JSONSchema.string("JQL query."), "limit": JSONSchema.integer("How many (default 25, at most 50).")],
+                summary: "Jira issues matching a JQL query (read-only), e.g. project = KAN AND status = \"In Progress\" ORDER BY updated DESC: key, summary, status, type, priority, assignee, labels, updated and url, up to 200 (default 25).",
+                properties: ["jql": JSONSchema.string("JQL query."), "limit": JSONSchema.integer("How many (default 25, at most 200).")],
                 required: ["jql"], queryShaped: true,
                 source: .route(IngestRoute("/rest/api/3/search/jql", query: ["jql": .input("jql"), "fields": .value(Self.hitFields),
-                                                                              "maxResults": .compute { String(Self.limit($0, 25, 50)) }],
-                                           items: "issues", map: hits))),
+                                                                              "maxResults": .compute { String(min(Self.limit($0, 25, 200), 100)) }],
+                                           items: "issues", paging: .token(field: "nextPageToken", parameter: "nextPageToken"), maxPages: 2,
+                                           maxItems: .compute { String(Self.limit($0, 25, 200)) }, map: hits))),
             AtlassianResource(
                 fetcher: "jira.issue", reader: "jira_issue",
                 summary: "A Jira issue by key: summary, status, type, priority, assignee, reporter, description (as text), labels, components, fix versions, parent, subtasks, linked issues and the latest comments.",
@@ -138,7 +140,52 @@ extension AtlassianIntegration {
                 source: .route(IngestRoute("/rest/api/3/project/search", query: ["maxResults": "100", "expand": "lead"], map: IngestMapper([
                     "projects": .list("values", IngestMapper(["key": "key", "name": "name", "type": "projectTypeKey", "lead": "lead.displayName"])),
                 ])))),
+            AtlassianResource(
+                fetcher: "jira.boards", reader: "jira_boards",
+                summary: "Jira boards (id, name, scrum or kanban, project), optionally by name, up to 50: to find a board's id.",
+                properties: ["name": JSONSchema.string("Only boards whose name contains this.")], queryShaped: true,
+                source: .route(IngestRoute("/rest/agile/1.0/board", query: ["maxResults": "50", "name": .input("name")], items: "values",
+                                           map: IngestMapper(["id": "id", "name": "name", "type": "type", "project": "location.projectKey"])))),
+            AtlassianResource(
+                fetcher: "jira.board", reader: "jira_board",
+                summary: "A Jira board now: its columns (name, status ids), its active sprints, and the issues on it (the active sprints' for scrum, open or resolved in the last 14 days for kanban), as in jira_jql_search.",
+                properties: ["board": JSONSchema.integer("Board id (from jira_boards).")], required: ["board"],
+                source: .load { atlassian, input in try await atlassian.fetchBoard(input) }),
+            AtlassianResource(
+                fetcher: "jira.development", reader: "jira_issue_development",
+                summary: "The pull requests linked to a Jira issue in its development panel: how many, and their overall state (OPEN, MERGED, DECLINED).",
+                properties: ["issue_id": JSONSchema.string("The issue's numeric id (id in jira_jql_search), not its key.")], required: ["issue_id"],
+                source: .route(IngestRoute("/rest/dev-status/latest/issue/summary", query: ["issueId": .input("issue_id")], map: IngestMapper([
+                    "issue_id": IngestField { _, input in input["issue_id"] },
+                    "pull_requests": .path("summary.pullrequest.overall.count", or: 0), "state": "summary.pullrequest.overall.state",
+                ])))),
         ]
+    }
+
+    /// A board's columns, active sprints and issues: the configuration, then the sprints (a kanban
+    /// board has none and refuses the call), then each sprint's issues or the board's.
+    func fetchBoard(_ input: JSONValue) async throws -> JSONValue {
+        let client = try ingestClient
+        let issues = Self.hitMapper(site: siteBase)
+        let configuration = try await client.fetch(IngestRoute("/rest/agile/1.0/board/{board}/configuration", map: IngestMapper([
+            "name": "name",
+            "columns": .list("columnConfig.columns", IngestMapper(["name": "name", "status_ids": .path("statuses[].id", or: [])])),
+        ])), input: input)
+        let sprints = try await client.fetch(IngestRoute("/rest/agile/1.0/board/{board}/sprint", query: ["state": "active"], items: "values", optional: true,
+                                                         map: IngestMapper(["id": "id", "name": "name"])), input: input).array ?? []
+        var found: [JSONValue] = []
+        for sprint in sprints {
+            let route = IngestRoute("/rest/agile/1.0/board/{board}/sprint/{sprint}/issue", query: ["maxResults": "200", "fields": .value(Self.hitFields)],
+                                    items: "issues", map: issues)
+            found += try await client.fetch(route, input: input.merging(["sprint": sprint["id"] ?? .null])).array ?? []
+        }
+        if sprints.isEmpty {
+            let route = IngestRoute("/rest/agile/1.0/board/{board}/issue",
+                                    query: ["jql": "statusCategory != Done OR resolved >= -14d", "maxResults": "200", "fields": .value(Self.hitFields)],
+                                    items: "issues", map: issues)
+            found = try await client.fetch(route, input: input).array ?? []
+        }
+        return configuration.merging(["board": input["board"] ?? .null, "sprints": .array(sprints), "issues": .array(found)])
     }
 
     /// The CQL for a Confluence search: the words, pages only, optionally in one space.
