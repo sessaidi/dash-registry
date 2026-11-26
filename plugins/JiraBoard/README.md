@@ -1,9 +1,9 @@
 # Jira Board
 
-Shows the Jira tickets you follow in Dash, in your board's columns or by status. Issues are synced from Jira into
-Dash's local database. From the widget you can open a ticket to comment on it, move it, ask
-Claude about it, or start an agent on it. Claude gets tools to list the cached issues, search
-Jira live, follow tickets, comment and transition. It is meant for anyone who works from a Jira
+Shows the Jira tickets you follow in Dash, in your board's columns or by status. Issues are synced
+into Dash's local database through the Atlassian integration, which fetches them from Jira. From the widget you can open a ticket to comment on it, move it, ask
+Claude about it, or start an agent on it. Claude gets tools to list the cached issues, read
+what Atlassian fetched, follow tickets, comment and transition. It is meant for anyone who works from a Jira
 board.
 
 | | |
@@ -16,7 +16,8 @@ board.
 
 ## Setup
 
-Prerequisite: the Atlassian integration, connected.
+Prerequisite: the Atlassian integration 1.8 or later, connected. Older versions can't fetch
+boards; the sync then says to update it.
 
 Settings › Jira Board:
 
@@ -30,10 +31,12 @@ Settings › Jira Board:
   the tickets you follow by hand. For example
   `(assignee = currentUser() OR watcher = currentUser()) AND statusCategory != Done` also follows
   your assigned and watched issues.
-- **Refresh every N min**: 1 to 60. Default: 5.
-- **Sync Now**, and the last sync time or error.
+- **Keep synced**: while Dash runs, the board syncs every 5 minutes by default. The line has an
+  on/off switch and an interval, shows the last sync and how many issues it stored, or the
+  error, and has **Run now**. It waits while Atlassian isn't installed or connected.
 
-A single board id saved by an earlier version is carried over as the first followed board.
+A single board id saved by an earlier version is carried over as the first followed board, and
+the old **Refresh every** value becomes the sync interval.
 
 ## What it stores
 
@@ -43,8 +46,11 @@ status (id, name, category), assignee, priority, type, update time, labels and U
 records whether the issue is on a board, followed, pinned (followed by key), and which followed
 boards it is on.
 
-Each sync refreshes these records from Jira and deletes the ones that are no longer on a board
-or followed. Board columns are kept in preferences with the followed boards.
+Each sync asks Atlassian to fetch each followed board (`jira.board`), the follow JQL and the
+tickets followed by key (`jira.search`), reads what it stored, then refreshes these records and
+deletes the ones that are no longer on a board or followed. Jira Board makes no Jira request of
+its own for the sync; what Atlassian fetched stays readable offline through its readers. The
+sync is also a fetcher, `jira.followed`, so `data_fetch` can run it. Board columns are kept in preferences with the followed boards.
 `jira_list_issues` and the home suggestions read this cache. `jira_get_issue` and `jira_search`
 read what the Atlassian integration fetched (see below); no Dashii tool here calls Jira.
 
@@ -56,7 +62,8 @@ read what the Atlassian integration fetched (see below); no Dashii tool here cal
 
 ## Issue sheet: development
 
-The issue sheet's **Development** panel shows the ticket's linked pull requests (from Jira) and,
+The issue sheet's **Development** panel shows the ticket's linked pull requests (fetched by
+Atlassian's `jira.development`) and,
 with the Agents plugin, its worktrees on this Mac: the branch (click to show it in Finder), its pull
 request (open, draft, merged or closed) and what it needs (uncommitted files, commits to push or
 pull, a rebase).
@@ -68,12 +75,15 @@ pull, a rebase).
 | `jira_list_issues` | Lists cached issues, each with the last sync time (`synced_at`). `scope` is `board`, `followed` or `all` (default), with an optional status-name filter. | No |
 | `jira_follow` | Follows (default) or unfollows a ticket by key in Dash only. It answers at once; the sync runs in the background. | No |
 | `jira_get_issue` | Reader: one issue as the Atlassian integration fetched it (`data_fetch jira.issue`), through its `jira_issue` reader, with `synced_at` and `stale`, or the "fetch first" hint. | No |
-| `jira_search` | Reader: a JQL search as fetched (`data_fetch jira.search`, up to 50 issues), through `jira_jql_search`. | No |
+| `jira_search` | Reader: a JQL search as fetched (`data_fetch jira.search`, 25 issues by default, up to 200), through `jira_jql_search`. | No |
 | `jira_add_comment` | Posts a comment on an issue as you. Dash never gives it to Dashii or agents. | Yes |
 | `jira_transition_issue` | Moves an issue through the workflow transition whose name matches, for example "In Progress", as you. Dash never gives it to Dashii or agents. | Yes |
 
 `jira_get_issue` and `jira_search` need Atlassian 1.7 or later (the version that fetches, then
-reads); with an older one they say to update it.
+reads), and the sync needs 1.8; with an older one they say to update it.
+
+The issue sheet, which you open yourself, still reads the full issue, its comments and
+transitions from Jira when it opens, and your comments and moves are sent as you.
 
 ## Events
 
