@@ -65,6 +65,15 @@ extension AtlassianIntegration {
         if let id = input["issue_id"]?.string, id.isEmpty || !id.allSatisfy(\.isNumber) { throw ToolError("Issue id should be digits, like 10042.") }
     }
 
+    /// Why the schedule can't fetch now.
+    var syncBlocked: String? {
+        guard connection != nil else { return "Add your site, email and API token first." }
+        if let until = IngestRateLimit.pausedUntil(service: Self.service, scope: cacheScope, now: now()) {
+            return "Atlassian's rate limit is used up until \(until.formatted(date: .omitted, time: .shortened))."
+        }
+        return nil
+    }
+
     /// Up to 1.7, one page or issue was stored as it was under its id, and the issues and pages
     /// of searches one by one as hits. Those records aren't read any more: they go, and what's
     /// needed is fetched again.

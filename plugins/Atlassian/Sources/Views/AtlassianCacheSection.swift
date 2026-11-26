@@ -31,7 +31,7 @@ struct AtlassianCacheSection: View {
         } header: {
             Text("Cache")
         } footer: {
-            Text("Only what Dashii asked Dash to fetch is kept, in Dash's database, with secrets removed. Jira and Confluence stay the source of truth: older data is marked stale, and Dashii fetches it again when a question needs it.")
+            Text("Only what Dashii asked Dash to fetch, or the schedule above, is kept, in Dash's database, with secrets removed. Jira and Confluence stay the source of truth: older data is marked stale, and Dashii fetches it again when a question needs it.")
         }
         .onAppear(perform: reload)
         // Counts follow every fetch.

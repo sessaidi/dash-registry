@@ -27,6 +27,8 @@ final class AtlassianIntegration: Integration {
     private(set) var lastError: String?
     /// How long fetched Jira and Confluence data stays fresh; older answers are marked stale.
     var cacheMinutes: Int { didSet { defaults.set(cacheMinutes, forKey: "atlassian.cacheMinutes") } }
+    /// What's fetched in the background, and how often.
+    let schedule: IngestSchedule
     /// The host's mirror of online data (Dash's database); nil until started, and in some tests.
     @ObservationIgnored var mirror: (any SyncedStore)?
     /// The clock, for cache ages (tests move it).
@@ -50,6 +52,10 @@ final class AtlassianIntegration: Integration {
         email = defaults.string(forKey: "atlassian.email") ?? defaults.string(forKey: "jira.email") ?? ""
         hasToken = secrets.contains("token")
         cacheMinutes = (defaults.object(forKey: "atlassian.cacheMinutes") as? Int) ?? 15
+        schedule = IngestSchedule(prefix: "atlassian", defaults: defaults)
+        schedule.items = syncItems
+        schedule.blocked = { [weak self] in self?.syncBlocked }
+        schedule.clock = { [weak self] in self?.now() ?? .now }
     }
 
     /// The stored API token: this extension's item, then the legacy "atlassian" and "jira" items.
@@ -84,7 +90,21 @@ final class AtlassianIntegration: Integration {
     func start(host: any ExtensionContext) {
         mirror = host.synced
         dropRetiredRecords()
+        schedule.start(host: host)
         Task { await verify() }
+    }
+
+    func stop() {
+        schedule.stop()
+    }
+
+    /// What Atlassian keeps fetched in the background (Settings › Atlassian).
+    var syncItems: [IngestSyncItem] {
+        [
+            IngestSyncItem(id: "mine", title: "Issues assigned to you", detail: "Your open Jira issues.", fetcher: "jira.my_issues", defaultMinutes: 10),
+            IngestSyncItem(id: "projects", title: "Jira projects", fetcher: "jira.projects", defaultMinutes: 1440, defaultOn: false),
+            IngestSyncItem(id: "spaces", title: "Confluence spaces", fetcher: "confluence.spaces", defaultMinutes: 1440, defaultOn: false),
+        ]
     }
 
     /// Checks the credentials with /rest/api/3/myself and records the account's display name.

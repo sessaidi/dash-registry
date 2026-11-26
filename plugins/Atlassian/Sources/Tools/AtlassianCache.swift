@@ -3,7 +3,7 @@ import Foundation
 import Ingestor
 
 /// What Dash fetched from Jira and Confluence is kept in its mirror of online data
-/// (`host.synced`), only what was asked for. Online stays the source of truth: a
+/// (`host.synced`), only what was asked for or scheduled. Online stays the source of truth: a
 /// record is fresh for `cacheMinutes`, then readers flag it stale until it's fetched again. Every
 /// stored value goes through `Sanitizer` first.
 extension AtlassianIntegration {

@@ -1,5 +1,6 @@
 import DashKit
 import DashKitUI
+import Ingestor
 import SwiftUI
 
 struct AtlassianSettings: View {
@@ -25,6 +26,8 @@ struct AtlassianSettings: View {
             } footer: {
                 Link("Create an API token (used for Jira and Confluence)", destination: URL(string: "https://id.atlassian.com/manage-profile/security/api-tokens")!)
             }
+            IngestScheduleSection(atlassian.schedule, footer: "While Dash runs, it fetches these from Jira and Confluence on their cycle, so widgets, Dashii and agents find them stored. "
+                                  + "Anything else is fetched when something needs it. A used-up rate limit pauses fetching until it resets.")
             AtlassianCacheSection(atlassian: atlassian)
         }
         .formStyle(.grouped)

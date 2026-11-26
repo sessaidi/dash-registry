@@ -249,6 +249,29 @@ struct AtlassianFetchTests {
         #expect(atlassian.cachedCount("jira.search") == 0)
     }
 
+    @Test func theScheduleKeepsYourIssuesFetched() async throws {
+        defer { sandbox.cleanUp() }
+        serve(["/rest/api/3/search/jql": Self.search, "/rest/api/3/myself": #"{"displayName":"Ada"}"#])
+        let dash = try TestHost([atlassian])
+        dash.start([atlassian])
+        let schedule = atlassian.schedule
+        schedule.stop()
+        #expect(schedule.items.filter { schedule.isOn($0) }.map(\.fetcher) == ["jira.my_issues"])
+        await schedule.runDue()
+        #expect(schedule.status["mine"]?.fetched == 1 && schedule.status["mine"]?.error == nil)
+        #expect(try await dash.runTool("jira_myself_issues", [:])?["items"]?[0]?["key"] == "KAN-1")
+        #expect(schedule.due.isEmpty)
+
+        let bare = Sandbox()
+        defer { bare.cleanUp() }
+        let unset = bare.integration()
+        let other = try TestHost([unset])
+        other.start([unset])
+        unset.schedule.stop()
+        await unset.schedule.runNow()
+        #expect(unset.schedule.status["mine"]?.error == "Add your site, email and API token first.")
+    }
+
     @Test func fetchersNeedTheSite() async throws {
         let bare = Sandbox()
         defer { bare.cleanUp(); sandbox.cleanUp() }
