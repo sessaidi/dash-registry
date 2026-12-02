@@ -52,14 +52,14 @@
       "id": "atlassian",
       "name": "Atlassian",
       "kind": "integration",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "plugin": {
-        "download": "dist/atlassian-1.9.0.dashplugin.zip",
+        "download": "dist/atlassian-1.10.0.dashplugin.zip",
         "minimumDashKit": "2.5.0",
         "provides": [
           "atlassian"
         ],
-        "sha256": "4d9e1bfcecf16d5d66b1a055efec7bf5e94947c4738c7e5ff9c920b5d5503d6a"
+        "sha256": "a514c07d2780b3c8c24930cef225e48960e424203be2f33d52d425db7141b54c"
       },
       "description": "Jira and Confluence Cloud with one site, email and API token.",
       "icon": "square.stack.3d.up",
