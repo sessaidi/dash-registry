@@ -26,7 +26,7 @@ struct JiraQueryTests {
         let open = try await QueryEngine(datasets: feature.datasets).run("jira project:KAN -category:done | select key, assignee")
         #expect(open.rows == [["key": "KAN-1", "assignee": "Maya Chen"]])
 
-        let tickets = issues.map(JiraTicket.init)
+        let tickets = issues.map { JiraTicket($0) }
         let query = try #require(try WidgetQuery("where assignee is null or status = Done | sort key", fields: JiraBoardWidget.queryFields))
         let kept = await query.apply(to: tickets) { ticket in issues.first { $0.key == ticket.key }!.queryRow }
         #expect(kept.map(\.key) == ["KAN-2", "OPS-3"])

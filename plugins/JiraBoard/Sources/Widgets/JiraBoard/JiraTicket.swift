@@ -18,6 +18,12 @@ struct JiraTicket: Identifiable, Hashable, Sendable {
     var issueType: String?
     var labels: [String] = []
     var updated: Date?
+    /// What only Atlassian's tables know: the estimate, the sprint, since when it's in its status
+    /// category, its parent or epic.
+    var points: Double?
+    var sprintID: Int?
+    var inStatusSince: Date?
+    var parentKey: String?
 
     var id: String { key }
 
@@ -34,16 +40,40 @@ struct JiraTicket: Identifiable, Hashable, Sendable {
         self.url = url
     }
 
+    /// Jira Board's row (which tickets show, and where), with Atlassian's copy of the ticket when
+    /// there is one: its fields win, and add what Jira Board doesn't keep.
     @MainActor
-    init(_ issue: JiraIssue) {
-        self.init(key: issue.key, summary: issue.summary, statusID: issue.statusID, statusName: issue.statusName,
-                  statusCategory: issue.statusCategory, assignee: issue.assignee, onBoard: issue.onBoard,
-                  followed: issue.followed, url: issue.url)
+    init(_ issue: JiraIssue, stored: AtlassianIssue? = nil) {
+        func pick(_ value: String?, _ fallback: String) -> String { value.flatMap { $0.isEmpty ? nil : $0 } ?? fallback }
+        func optional(_ value: String?, _ fallback: String?) -> String? { value.flatMap { $0.isEmpty ? nil : $0 } ?? fallback }
+        self.init(key: issue.key, summary: pick(stored?.summary, issue.summary), statusID: pick(stored?.statusID, issue.statusID),
+                  statusName: pick(stored?.status, issue.statusName), statusCategory: pick(stored?.statusCategory, issue.statusCategory),
+                  assignee: stored.map { $0.assignee.isEmpty ? nil : $0.assignee } ?? issue.assignee, onBoard: issue.onBoard,
+                  followed: issue.followed, url: pick(stored?.url, issue.url))
         boardIDs = issue.boardIDs
-        priority = issue.priority
-        issueType = issue.issueType
-        labels = issue.labels
-        updated = issue.updated
+        priority = optional(stored?.priority, issue.priority)
+        issueType = optional(stored?.type, issue.issueType)
+        labels = stored?.labels ?? issue.labels
+        updated = stored?.updated ?? issue.updated
+        points = stored?.points
+        sprintID = stored.flatMap { $0.sprintID == 0 ? nil : $0.sprintID }
+        inStatusSince = stored?.inStatusSince
+        parentKey = stored.flatMap { $0.parentKey.isEmpty ? nil : $0.parentKey }
+    }
+
+    /// For `jira_list_issues`: the shape Jira Board always answered with, plus what Atlassian adds.
+    var json: JSONValue {
+        var fields: [String: JSONValue] = [
+            "key": .string(key), "summary": .string(summary), "status": .string(statusName),
+            "statusCategory": .string(statusCategory), "assignee": .string(assignee ?? "Unassigned"),
+            "priority": .string(priority ?? ""), "type": .string(issueType ?? ""),
+            "updated": .string(updated?.formatted(.iso8601) ?? ""), "onBoard": .bool(onBoard), "followed": .bool(followed),
+        ]
+        if let points { fields["points"] = .number(points) }
+        if let sprintID { fields["sprintID"] = .number(Double(sprintID)) }
+        if let inStatusSince { fields["inStatusSince"] = .string(inStatusSince.formatted(.iso8601)) }
+        if let parentKey { fields["parent"] = .string(parentKey) }
+        return .object(fields)
     }
 
     /// The tickets a widget with `config` shows.

@@ -42,7 +42,7 @@ struct FollowTests {
         #expect(issues["KAN-9"]?.pinned == true && issues["KAN-9"]?.followed == true && issues["KAN-9"]?.onBoard == false)
 
         // The widget shows only followed tickets, even in a board's columns.
-        let tickets = try host.context.fetch(FetchDescriptor<JiraIssue>()).map(JiraTicket.init)
+        let tickets = try host.context.fetch(FetchDescriptor<JiraIssue>()).map { JiraTicket($0) }
         let ops = JiraTicket.visible(tickets, config: .init(mode: "board", hideDone: false, board: 8))
         #expect(ops.map(\.key) == ["KAN-9"])
 

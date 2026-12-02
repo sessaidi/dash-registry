@@ -1,5 +1,6 @@
 import DashKit
 import DashKitUI
+import Ingestor
 import SwiftData
 import SwiftUI
 
@@ -13,6 +14,9 @@ struct JiraBoardView: View {
     let queryText: String
     @State private var queryKeys: [String]?
     @Query(sort: \JiraIssue.updated, order: .reverse) private var issues: [JiraIssue]
+    /// Bumped when an integration stores data: Atlassian's tables (what a ticket says) can change
+    /// without Jira Board's own rows changing.
+    @State private var storedRevision = 0
     /// The issue whose detail sheet is open.
     @State private var opened: JiraTicket?
     /// The issue the user picked: highlighted, and published for linked widgets until another is
@@ -42,17 +46,21 @@ struct JiraBoardView: View {
     private var visible: [JiraTicket] { QueryRows.ordered(narrowed, by: queryKeys) }
 
     private func row(_ ticket: JiraTicket) -> JSONValue {
-        issues.first { $0.key == ticket.key }?.queryRow ?? ["key": .string(ticket.key), "summary": .string(ticket.summary)]
+        issues.first { $0.key == ticket.key }.flatMap { jira?.queryRows([$0]).first } ?? ["key": .string(ticket.key), "summary": .string(ticket.summary)]
     }
 
     private var narrowed: [JiraTicket] {
+        _ = storedRevision
         let config = resolvedConfig
-        return JiraBoardActions.filter(JiraTicket.visible(issues.map(JiraTicket.init), config: config), search: search, status: status,
+        return JiraBoardActions.filter(JiraTicket.visible(jira?.tickets(issues) ?? issues.map { JiraTicket($0) }, config: config), search: search, status: status,
                                        columns: jira?.columns(board: config.board) ?? [])
     }
 
     var body: some View {
         board
+            .onReceive(NotificationCenter.default.publisher(for: IngestNotification.name)) { note in
+                if (note.userInfo?["kind"] as? String)?.hasPrefix("jira.") == true { storedRevision += 1 }
+            }
             // Follow a ticket from here: key, link or a few words. In the card's header, next to the title.
             .widgetHeader {
                 if let jira, (try? jira.client) != nil {

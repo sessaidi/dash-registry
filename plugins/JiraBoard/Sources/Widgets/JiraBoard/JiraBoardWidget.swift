@@ -62,7 +62,7 @@ struct JiraBoardWidget: DashboardWidget {
         var config = config
         let jira = context.host.ext(JiraBoardFeature.self)
         if config.board == nil { config.board = jira?.boards.first?.id }
-        let tickets = JiraTicket.visible(issues.map(JiraTicket.init), config: config)
+        let tickets = JiraTicket.visible(jira?.tickets(issues) ?? issues.map { JiraTicket($0) }, config: config)
         let keys = Set(tickets.map(\.key))
         return [
             "explanation": """

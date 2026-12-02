@@ -26,13 +26,16 @@ extension JiraBoardFeature {
                 let request = try input.toolInput(ListInput.self)
                 let issues = (try? host.context.fetch(FetchDescriptor<JiraIssue>(sortBy: [SortDescriptor(\.updated, order: .reverse)]))) ?? []
                 let syncedAt: JSONValue = lastSync.map { .string($0.formatted(.iso8601)) } ?? .null
-                return .array(issues.filter { issue in
+                let shown = issues.filter { issue in
                     switch request.scope {
                     case "board": issue.onBoard
                     case "followed": issue.followed
                     default: true
                     }
-                }.filter { request.status == nil || $0.statusName.localizedCaseInsensitiveCompare(request.status!) == .orderedSame }
+                }
+                // What each ticket says comes from Atlassian's copy when there is one.
+                return .array(tickets(shown)
+                    .filter { request.status == nil || $0.statusName.localizedCaseInsensitiveCompare(request.status!) == .orderedSame }
                     .map { $0.json.merging(["synced_at": syncedAt]) })
             },
             DashiiTool(

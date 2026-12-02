@@ -149,7 +149,12 @@ final class FakeAtlassian: Integration {
             baseURL: URL(string: "https://\(host)")!,
             headers: ["Authorization": "Basic dGVzdEBleGFtcGxlLmNvbTp0b2tlbg==", "Accept": "application/json"], session: session)
     }
-    var exports: JSONValue { ["site": .string("https://\(host)"), "email": "test@example.com", "accountName": "Test User"] }
+    /// Atlassian 1.10's tables file, when a test publishes one.
+    var database: JSONValue?
+    var exports: JSONValue {
+        let exports: JSONValue = ["site": .string("https://\(host)"), "email": "test@example.com", "accountName": "Test User"]
+        return database.map { exports.merging(["database": $0]) } ?? exports
+    }
 
     /// Atlassian 1.8 and later: fetchers answering from `jira`, readers of what they stored (or of
     /// `stored`, by reader name).

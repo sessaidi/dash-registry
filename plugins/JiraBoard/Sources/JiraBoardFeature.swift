@@ -47,6 +47,8 @@ final class JiraBoardFeature: DashExtension {
     private(set) var lastSync: Date?
     private(set) var lastError: String?
     private(set) var isSyncing = false
+    /// Atlassian's database, opened once per file.
+    @ObservationIgnored var atlassianDatabaseCache: (key: String, database: IngestDatabase?)?
 
     @ObservationIgnored private(set) weak var host: (any ExtensionContext)?
     @ObservationIgnored private let defaults: UserDefaults
