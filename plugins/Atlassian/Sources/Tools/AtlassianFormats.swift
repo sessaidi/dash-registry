@@ -127,6 +127,22 @@ enum AtlassianFormats {
         return text
     }
 
+    // MARK: Text → Jira ADF
+
+    /// Plain text as Atlassian Document Format: blank lines separate paragraphs, single line
+    /// breaks stay line breaks (what Jira's comment box would make of it).
+    static func document(_ text: String) -> JSONValue {
+        let paragraphs: [JSONValue] = text.components(separatedBy: "\n\n").map { paragraph in
+            var content: [JSONValue] = []
+            for (index, line) in paragraph.components(separatedBy: "\n").enumerated() {
+                if index > 0 { content.append(["type": "hardBreak"]) }
+                if !line.isEmpty { content.append(["type": "text", "text": .string(line)]) }
+            }
+            return ["type": "paragraph", "content": .array(content)]
+        }
+        return ["type": "doc", "version": 1, "content": .array(paragraphs)]
+    }
+
     // MARK: Jira ADF → text
 
     /// Atlassian Document Format (Jira descriptions and comments) to Markdown-ish text.

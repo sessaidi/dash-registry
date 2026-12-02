@@ -77,6 +77,35 @@ and `jira_cache` (issues, else search hits), each row with `synced_at` and `stal
 
 Nothing here writes to Jira or Confluence, and no tool needs approval.
 
+## Actions
+
+Everything Dash changes in Jira is one of Atlassian's actions, run by Dash's actions queue
+(DashKit 2.5). Features `perform` them when you click (Jira Board's board and issue sheet);
+Dashii, agents and Flows only `propose` them, and a proposal waits in Settings › Automation ›
+Actions until you approve it. Each one reads what it changes first where that's cheap, so the
+queue can offer Undo.
+
+| Action | What it does | Undo |
+|---|---|---|
+| `atlassian.issue.transition` | Moves an issue by transition or target status name | Back to the previous status |
+| `atlassian.issue.assign` | Assigns (account id) or unassigns | The previous assignee |
+| `atlassian.issue.comment.add` | Posts a comment (text, or an ADF document for replies) | Deletes it |
+| `atlassian.issue.comment.edit` | Replaces one of your comments | The previous text |
+| `atlassian.issue.comment.delete` | Deletes one of your comments | Posts it again |
+| `atlassian.issue.comment.react` / `.unreact` | Adds or removes your emoji reaction | The opposite |
+| `atlassian.issue.priority.set` | Sets the priority by name | The previous priority |
+| `atlassian.issue.label.add` / `.remove` | Adds or removes a label | The opposite |
+| `atlassian.issue.field.update` | Summary, description, due date, other fields by id | The previous values |
+| `atlassian.issue.link.add` / `.remove` | Links or unlinks two issues by link type | The opposite |
+| `atlassian.issue.watch` / `.unwatch` | Watches the issue in Jira, or stops | The opposite |
+| `atlassian.issue.sprint.move` | Moves to a sprint, or the backlog | The previous sprint |
+| `atlassian.worklog.add` | Logs time ("1h 30m") | Deletes the entry |
+| `atlassian.worklog.delete` | Deletes a time entry | None |
+
+Writes that are safe to repeat (a status, a label) are retried on passing errors. A comment or a
+worklog is not retried after an error that may mean it went through (a timeout, 500, 504): the
+queue says to check first.
+
 ## For feature authors
 
 The connection points at the site and sends `Authorization: Basic base64(email:token)` and
