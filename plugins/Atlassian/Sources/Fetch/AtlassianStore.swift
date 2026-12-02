@@ -58,11 +58,18 @@ extension AtlassianIntegration {
         Ingestor.readers(ingestResources) { [weak self] in self?.ingestor }
     }
 
-    /// Refuses page ids, issue keys and issue ids of the wrong shape (they go into paths).
+    /// Refuses page ids, issue keys, issue ids and comment ids of the wrong shape (they go into
+    /// paths and queries).
     nonisolated static func validate(_ input: JSONValue) throws {
         if let id = input["id"]?.string, !validPageID(id) { throw ToolError("Page id should be letters and digits, like 123456.") }
         if let key = input["key"]?.string, !validIssueKey(key) { throw ToolError("Issue key should look like KAN-1234.") }
         if let id = input["issue_id"]?.string, id.isEmpty || !id.allSatisfy(\.isNumber) { throw ToolError("Issue id should be digits, like 10042.") }
+        if input["comment_ids"] != nil {
+            let ids = commentIDs(input)
+            guard !ids.isEmpty, ids.count <= 100, ids.allSatisfy({ $0.allSatisfy(\.isNumber) }) else {
+                throw ToolError("Comment ids should be 1 to 100 ids of digits, like [\"10001\", \"10002\"].")
+            }
+        }
     }
 
     /// Why the schedule can't fetch now.

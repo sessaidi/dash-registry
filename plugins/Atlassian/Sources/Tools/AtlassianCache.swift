@@ -15,6 +15,8 @@ extension AtlassianIntegration {
         ("jira.issue", "Jira issues"), ("jira.search", "Jira searches"), ("jira.my_issues", "Jira issues assigned to me"),
         ("jira.comments", "Jira comment lists"), ("jira.changelog", "Jira changelogs"), ("jira.projects", "Jira project lists"),
         ("jira.boards", "Jira board lists"), ("jira.board", "Jira boards"), ("jira.development", "Jira development panels"),
+        ("jira.issue_view", "Jira issues in full (issue view)"), ("jira.transitions", "Jira transition lists"), ("jira.myself", "Your Jira account"),
+        ("jira.reactions", "Jira comment reactions"),
     ]
 
     /// Records are per site.

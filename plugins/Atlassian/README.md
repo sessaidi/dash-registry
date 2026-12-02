@@ -58,13 +58,17 @@ issues and lists are kept until you clear them.
 | `confluence.spaces` | `confluence_spaces` | Spaces |
 | `jira.my_issues` | `jira_myself_issues` | Up to 50 open issues assigned to you, most recently updated first |
 | `jira.search` | `jira_jql_search` | Issues matching a JQL query (25 by default, up to 200; it pages until it has them) |
-| `jira.issue` | `jira_issue` | An issue by key: fields, description as text, links, subtasks, latest comments |
+| `jira.issue` | `jira_issue` | An issue by key: fields, description as text, links, subtasks, latest comments, parent (with its type), and since when it's in its status category |
+| `jira.issue_view` | `jira_issue_view` | An issue by key as an issue view shows it: every field the site uses, in Jira's own shape, with the names of its custom fields; the description and the newest 100 comments in Atlassian Document Format; plus story points and sprint (found by field name, with the sprint's dates and goal), since when it's in its status category, and its parent with its type. People are kept as display name and account id (no emails or avatars). A very large issue drops its oldest comments, then its description's formatting, then its other custom fields, and says so in `trimmed` |
+| `jira.transitions` | `jira_issue_transitions` | The workflow moves an issue has now: id, name, and the status each leads to |
+| `jira.myself` | `jira_myself` | Your account id and display name (no email) |
+| `jira.reactions` | `jira_comment_reactions` | The emoji reactions on some comments (up to 100 comment ids): emoji, count, and whether you reacted. Jira's reactions service isn't part of its documented API, so this fetch can fail on some sites |
 | `jira.comments` | `jira_issue_comments` | An issue's comments, newest first |
 | `jira.changelog` | `jira_issue_changelog` | An issue's field changes, newest first |
 | `jira.projects` | `jira_projects` | Projects with their lead |
 | `jira.boards` | `jira_boards` | Boards you can see, optionally by name: id, name, type, project |
-| `jira.board` | `jira_board` | A board by id: its columns (with their status ids), active sprints, and their issues; for a kanban board, the open issues and those resolved in the last two weeks |
-| `jira.development` | `jira_issue_development` | The pull requests linked to an issue (by issue id): how many, and their state |
+| `jira.board` | `jira_board` | A board by id: its columns (with their status ids), active sprints (name, start and end dates, goal), and their issues; for a kanban board, the open issues and those resolved in the last two weeks. Each issue has its story points (the board's estimate field), its sprint id, its parent with its type, and since when it's in its status category |
+| `jira.development` | `jira_issue_development` | The pull requests linked to an issue (by issue id): how many, their overall state, and each one's id, title, link, status, branch, target branch, repository, author and last update (from each code host the panel lists) |
 | `confluence.pages` | knowledge search (kind `doc`), `from confluence_docs` | Pages that mention some words (a repository, a service), kept for the knowledge graph and linked to the repository. Dash asks for the pages about each of your repositories. |
 
 `atlassian_cached` searches everything stored by text (pages, issues, searches, boards,
@@ -80,7 +84,10 @@ The connection points at the site and sends `Authorization: Basic base64(email:t
 for Dashii reads through these readers (Jira Board's `jira_get_issue` and `jira_search` do)
 rather than calling the site from a tool. A feature that syncs Jira calls the fetchers with
 `host.fetch`, then reads their answer: Jira Board syncs its boards and followed tickets through
-`jira.board`, `jira.search` and `jira.development`.
+`jira.board`, `jira.search` and `jira.development`, and its issue sheet reads `jira.issue_view`,
+`jira.transitions`, `jira.myself` and `jira.reactions`. `jira.issue_view` keeps Jira's shape
+(`id`, `key`, `fields`, `names`), so a view that parsed the live answer parses the stored one;
+its `comments` are the newest first.
 
 Records stored by Atlassian 1.7 and earlier are dropped when it starts: they were a cache, and
 the next fetch stores them again.

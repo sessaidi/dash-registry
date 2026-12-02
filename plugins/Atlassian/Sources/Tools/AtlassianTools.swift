@@ -8,14 +8,14 @@ import Ingestor
 extension AtlassianIntegration {
     private struct CachedInput: Decodable { let kind: String?; let text: String?; let limit: Int? }
 
-    static let maxText = 60_000
+    nonisolated static let maxText = 60_000
 
     nonisolated static func validPageID(_ id: String) -> Bool { !id.isEmpty && id.allSatisfy { $0.isLetter || $0.isNumber } }
     nonisolated static func validIssueKey(_ key: String) -> Bool { key.wholeMatch(of: /[A-Z][A-Z0-9_]+-[0-9]+/) != nil }
 
     var siteBase: String { siteURL?.absoluteString ?? "" }
 
-    static func cut(_ text: String) -> String {
+    nonisolated static func cut(_ text: String) -> String {
         text.count > maxText ? String(text.prefix(maxText)) + "\n[truncated]" : text
     }
 
@@ -23,15 +23,19 @@ extension AtlassianIntegration {
 
     // MARK: Jira
 
-    static let issueFields = "summary,status,assignee,reporter,priority,issuetype,description,created,updated,labels,components,fixVersions,parent,subtasks,issuelinks,comment"
-    static let hitFields = "summary,status,assignee,priority,issuetype,updated,labels"
+    static let issueFields = "summary,status,assignee,reporter,priority,issuetype,description,created,updated,labels,components,fixVersions,parent,subtasks,issuelinks,comment,statuscategorychangedate"
+    static let hitFields = "summary,status,assignee,priority,issuetype,updated,labels,statuscategorychangedate,parent"
 
-    /// An issue in a list (searches, a board): what a board shows.
+    /// An issue in a list (searches, a board): what a board shows. `in_status_since` is Jira's
+    /// `statuscategorychangedate`, when the issue entered its status category (a move between
+    /// two statuses of one category doesn't reset it): how long a card has sat in its column.
     static func hitMapper(site: String) -> IngestMapper {
         IngestMapper([
             "id": "id", "key": "key", "summary": "fields.summary", "status": "fields.status.name", "status_id": "fields.status.id",
             "status_category": "fields.status.statusCategory.key", "type": "fields.issuetype.name", "priority": "fields.priority.name",
             "assignee": "fields.assignee.displayName", "labels": .path("fields.labels", or: []), "updated": "fields.updated",
+            "in_status_since": "fields.statuscategorychangedate",
+            "parent": .compute { $0["fields"]?["parent"].map(parentSummary) ?? .null },
             "url": .compute { .string(site + "/browse/" + $0.string("key")) },
         ])
     }
@@ -42,7 +46,6 @@ extension AtlassianIntegration {
             "reporter": "fields.reporter.displayName", "created": "fields.created",
             "description": .compute { .string(cut(AtlassianFormats.text(fromADF: $0["fields"]?["description"]))) },
             "components": "fields.components[].name", "fix_versions": "fields.fixVersions[].name",
-            "parent": .compute { $0["fields"]?["parent"].map { ["key": $0["key"] ?? .null, "summary": $0["fields"]?["summary"] ?? .null] } ?? .null },
             "subtasks": .list("fields.subtasks", IngestMapper(["key": "key", "summary": "fields.summary", "status": "fields.status.name"])),
             "links": .compute { issue in
                 .array((issue["fields"]?["issuelinks"]?.array ?? []).compactMap { link in

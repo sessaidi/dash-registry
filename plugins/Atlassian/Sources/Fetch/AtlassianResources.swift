@@ -104,7 +104,7 @@ extension AtlassianIntegration {
                                            maxItems: .compute { String(Self.limit($0, 25, 200)) }, map: hits))),
             AtlassianResource(
                 fetcher: "jira.issue", reader: "jira_issue",
-                summary: "A Jira issue by key: summary, status, type, priority, assignee, reporter, description (as text), labels, components, fix versions, parent, subtasks, linked issues and the latest comments.",
+                summary: "A Jira issue by key: summary, status and since when it's in that status category, type, priority, assignee, reporter, description (as text), labels, components, fix versions, parent (with its type), subtasks, linked issues and the latest comments.",
                 properties: ["key": issueKey], required: ["key"],
                 source: .route(IngestRoute("/rest/api/3/issue/{key}", query: ["fields": .value(Self.issueFields)], map: Self.issueMapper(site: site)))),
             AtlassianResource(
@@ -148,40 +148,70 @@ extension AtlassianIntegration {
                                            map: IngestMapper(["id": "id", "name": "name", "type": "type", "project": "location.projectKey"])))),
             AtlassianResource(
                 fetcher: "jira.board", reader: "jira_board",
-                summary: "A Jira board now: its columns (name, status ids), its active sprints, and the issues on it (the active sprints' for scrum, open or resolved in the last 14 days for kanban), as in jira_jql_search.",
+                summary: "A Jira board now: its columns (name, status ids), its active sprints (name, dates and goal), and the issues on it (the active sprints' for scrum, open or resolved in the last 14 days for kanban), as in jira_jql_search, with each issue's story points (the board's estimate field) and sprint id.",
                 properties: ["board": JSONSchema.integer("Board id (from jira_boards).")], required: ["board"],
                 source: .load { atlassian, input in try await atlassian.fetchBoard(input) }),
             AtlassianResource(
                 fetcher: "jira.development", reader: "jira_issue_development",
-                summary: "The pull requests linked to a Jira issue in its development panel: how many, and their overall state (OPEN, MERGED, DECLINED).",
+                summary: "The pull requests linked to a Jira issue in its development panel: how many, their overall state (OPEN, MERGED, DECLINED), and each one's id, title, link, status, branch, target branch, repository, author and last update.",
                 properties: ["issue_id": JSONSchema.string("The issue's numeric id (id in jira_jql_search), not its key.")], required: ["issue_id"],
-                source: .route(IngestRoute("/rest/dev-status/latest/issue/summary", query: ["issueId": .input("issue_id")], map: IngestMapper([
-                    "issue_id": IngestField { _, input in input["issue_id"] },
-                    "pull_requests": .path("summary.pullrequest.overall.count", or: 0), "state": "summary.pullrequest.overall.state",
+                source: .load { atlassian, input in try await atlassian.fetchDevelopment(input) }),
+            AtlassianResource(
+                fetcher: "jira.issue_view", reader: "jira_issue_view",
+                summary: "A Jira issue by key as its issue view shows it: every field the site uses, with the site's names for its custom fields, the description and the newest comments (up to 100) in Atlassian Document Format, plus story points, the sprint (name, dates, goal), since when it's in its status category, and its parent with its type. Larger than jira_issue: read jira_issue for a summary.",
+                properties: ["key": issueKey], required: ["key"],
+                source: .load { atlassian, input in try await atlassian.fetchIssueView(input) }),
+            AtlassianResource(
+                fetcher: "jira.transitions", reader: "jira_issue_transitions",
+                summary: "The workflow moves a Jira issue has from its current status: each transition's id and name, and the status it leads to.",
+                properties: ["key": issueKey], required: ["key"],
+                source: .route(IngestRoute("/rest/api/3/issue/{key}/transitions", map: IngestMapper([
+                    "key": IngestField { _, input in input["key"] },
+                    "transitions": .list("transitions", IngestMapper([
+                        "id": "id", "name": "name",
+                        "to": .compute { ["id": $0["to"]?["id"] ?? .null, "name": $0["to"]?["name"] ?? .null, "category": $0["to"]?["statusCategory"]?["key"] ?? .null] },
+                    ], keep: { item, _ in item["id"]?.string != nil && item["name"]?.string != nil })),
                 ])))),
+            AtlassianResource(
+                fetcher: "jira.myself", reader: "jira_myself",
+                summary: "The signed-in Jira user: account id and display name (to tell their own comments apart).",
+                properties: [:],
+                source: .route(IngestRoute("/rest/api/3/myself", map: IngestMapper(["account_id": "accountId", "display_name": "displayName"])))),
+            AtlassianResource(
+                fetcher: "jira.reactions", reader: "jira_comment_reactions",
+                summary: "The emoji reactions on some Jira comments: for each, the comment id, the emoji id (its Unicode code point in hex), how many people chose it, and whether the signed-in user did.",
+                properties: ["comment_ids": JSONSchema.array("Comment ids (from jira_issue_view), up to 100.", of: JSONSchema.string("Comment id."))],
+                required: ["comment_ids"],
+                source: .load { atlassian, input in try await atlassian.fetchReactions(input) }),
         ]
     }
 
-    /// A board's columns, active sprints and issues: the configuration, then the sprints (a kanban
-    /// board has none and refuses the call), then each sprint's issues or the board's.
+    /// A board's columns, active sprints and issues: the configuration (which also names the
+    /// board's estimate field, its story points), then the sprints (a kanban board has none and
+    /// refuses the call), then each sprint's issues or the board's.
     func fetchBoard(_ input: JSONValue) async throws -> JSONValue {
         let client = try ingestClient
-        let issues = Self.hitMapper(site: siteBase)
         let configuration = try await client.fetch(IngestRoute("/rest/agile/1.0/board/{board}/configuration", map: IngestMapper([
             "name": "name",
             "columns": .list("columnConfig.columns", IngestMapper(["name": "name", "status_ids": .path("statuses[].id", or: [])])),
+            "points_field": "estimation.field.fieldId", "points_name": "estimation.field.displayName",
         ])), input: input)
+        // Only a custom field id goes into the request; anything else (none, an odd value) is left out.
+        let points = configuration["points_field"]?.string.flatMap { $0.wholeMatch(of: /customfield_[0-9]+/) != nil ? $0 : nil }
+        let fields = Self.hitFields + (points.map { "," + $0 } ?? "")
+        var issues = Self.hitMapper(site: siteBase).adding(["sprint_id": IngestField { _, input in input["sprint"] }])
+        if let points { issues = issues.adding(["points": IngestField { item, _ in item["fields"]?[points] ?? .null }]) }
         let sprints = try await client.fetch(IngestRoute("/rest/agile/1.0/board/{board}/sprint", query: ["state": "active"], items: "values", optional: true,
-                                                         map: IngestMapper(["id": "id", "name": "name"])), input: input).array ?? []
+                                                         map: Self.sprintMapper), input: input).array ?? []
         var found: [JSONValue] = []
         for sprint in sprints {
-            let route = IngestRoute("/rest/agile/1.0/board/{board}/sprint/{sprint}/issue", query: ["maxResults": "200", "fields": .value(Self.hitFields)],
+            let route = IngestRoute("/rest/agile/1.0/board/{board}/sprint/{sprint}/issue", query: ["maxResults": "200", "fields": .value(fields)],
                                     items: "issues", map: issues)
             found += try await client.fetch(route, input: input.merging(["sprint": sprint["id"] ?? .null])).array ?? []
         }
         if sprints.isEmpty {
             let route = IngestRoute("/rest/agile/1.0/board/{board}/issue",
-                                    query: ["jql": "statusCategory != Done OR resolved >= -14d", "maxResults": "200", "fields": .value(Self.hitFields)],
+                                    query: ["jql": "statusCategory != Done OR resolved >= -14d", "maxResults": "200", "fields": .value(fields)],
                                     items: "issues", map: issues)
             found = try await client.fetch(route, input: input).array ?? []
         }

@@ -128,14 +128,16 @@ struct AtlassianIntegrationTests {
         #expect(atlassian.tools.map(\.name) == [
             "confluence_search", "confluence_get_page", "confluence_page_children", "confluence_page_attachments", "confluence_spaces",
             "jira_myself_issues", "jira_jql_search", "jira_issue", "jira_issue_comments", "jira_issue_changelog", "jira_projects",
-            "jira_boards", "jira_board", "jira_issue_development", "atlassian_cached",
+            "jira_boards", "jira_board", "jira_issue_development", "jira_issue_view", "jira_issue_transitions", "jira_myself",
+            "jira_comment_reactions", "atlassian_cached",
         ])
         // Every tool only reads what Dash stored; the fetchers go online.
         #expect(atlassian.tools.allSatisfy { $0.isForDashii && !$0.requiresApproval })
         #expect(atlassian.fetchers.map(\.name) == [
             "confluence.search", "confluence.page", "confluence.children", "confluence.attachments", "confluence.spaces",
             "jira.my_issues", "jira.search", "jira.issue", "jira.comments", "jira.changelog", "jira.projects",
-            "jira.boards", "jira.board", "jira.development", "confluence.pages",
+            "jira.boards", "jira.board", "jira.development", "jira.issue_view", "jira.transitions", "jira.myself", "jira.reactions",
+            "confluence.pages",
         ])
         #expect(AtlassianPlugin.makeExtensions().map(\.id) == ["atlassian"])
     }
