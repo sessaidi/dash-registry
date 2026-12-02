@@ -16,8 +16,9 @@ board.
 
 ## Setup
 
-Prerequisite: the Atlassian integration 1.8 or later, connected. Older versions can't fetch
-boards; the sync then says to update it.
+Prerequisite: the Atlassian integration 1.9 or later, connected. Version 1.8 syncs boards but
+can't fetch what the issue sheet shows, and older versions can't fetch boards; Jira Board then
+says to update it.
 
 Settings › Jira Board:
 
@@ -82,8 +83,13 @@ pull, a rebase).
 `jira_get_issue` and `jira_search` need Atlassian 1.7 or later (the version that fetches, then
 reads), and the sync needs 1.8; with an older one they say to update it.
 
-The issue sheet, which you open yourself, still reads the full issue, its comments and
-transitions from Jira when it opens, and your comments and moves are sent as you.
+The issue sheet, which you open yourself, reads what Atlassian fetched into Dash: the issue in
+full (`jira.issue_view`), your account (`jira.myself`, fetched once), the comments' reactions
+(`jira.reactions`), the transitions (`jira.transitions`) and the linked pull requests
+(`jira.development`). It shows the stored copy at once, offline too, then asks Atlassian to fetch
+it again and re-reads it. A move from the sheet or `jira_transition_issue` reads the transitions
+the same way, fetched just before the move. Your comments, edits, deletions, reactions and moves
+are still sent to Jira directly, as you.
 
 ## Events
 

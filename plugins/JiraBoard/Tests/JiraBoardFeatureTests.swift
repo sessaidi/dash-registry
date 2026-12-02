@@ -210,19 +210,24 @@ struct JiraBoardFeatureTests {
     }
 
     @Test func transitionToolMatchesByName() async throws {
-        StubProtocol.serve("move.test", routes: [
-            "GET /rest/api/3/issue/WEB-4/transitions": #"{"transitions":[{"id":"11","name":"Start Progress"},{"id":"21","name":"Code Review"}]}"#,
-            "POST /rest/api/3/issue/WEB-4/transitions": "",
-        ])
-        let (feature, host, _) = makeFeature(host: "move.test")
+        StubProtocol.serve("move.test", routes: ["POST /rest/api/3/issue/WEB-4/transitions": ""])
+        let (feature, host, atlassian) = makeFeature(host: "move.test")
         defer { withExtendedLifetime(host) {} }
+        atlassian.jira = { fetcher, input in
+            guard fetcher == "jira.transitions", input["key"] == "WEB-4" else { return nil }
+            return ["key": "WEB-4", "transitions": [["id": "11", "name": "Start Progress", "to": ["name": "In Progress"]],
+                                                    ["id": "21", "name": "Code Review", "to": ["name": "In Review"]]]]
+        }
         let move = try tool(feature, "jira_transition_issue")
 
-        // Exact (case-insensitive) first, then a contained match.
+        // Exact name (case-insensitive) first, then the status it leads to, then a contained match.
         #expect(try await move.run(["key": "WEB-4", "status": "code review"]) == "Moved via \"Code Review\".")
+        #expect(try await move.run(["key": "WEB-4", "status": "in review"]) == "Moved via \"Code Review\".")
         #expect(try await move.run(["key": "WEB-4", "status": "progress"]) == "Moved via \"Start Progress\".")
-        let posts = StubProtocol.requests("move.test").filter { $0.httpMethod == "POST" }
-        #expect(posts.map { $0.jsonBody?["transition"]?["id"] } == ["21", "11"])
+        // The transitions come from Atlassian, fetched fresh for each move; only the move itself goes to Jira.
+        #expect(atlassian.fetched("jira.transitions").count == 3)
+        let sent = StubProtocol.requests("move.test")
+        #expect(sent.allSatisfy { $0.httpMethod == "POST" } && sent.map { $0.jsonBody?["transition"]?["id"] } == ["21", "21", "11"])
 
         await #expect(throws: ToolError("No transition named \"Done\" for WEB-4. Available: Start Progress, Code Review.")) {
             _ = try await move.run(["key": "WEB-4", "status": "Done"])

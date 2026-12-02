@@ -2,8 +2,8 @@ import DashKit
 import Foundation
 
 /// Jira Cloud REST client over the `atlassian` integration's connection, for what the user does
-/// (comment, move, react) and the issue sheet's full view. Everything else is read through the
-/// Atlassian integration's fetchers (`JiraBoardFeature.fromAtlassian`).
+/// (comment, move, react). Everything Jira Board reads, the issue sheet included, comes through
+/// the Atlassian integration's fetchers into Dash's database (`JiraBoardFeature.fromAtlassian`).
 struct JiraClient: Sendable {
     let connection: IntegrationConnection
     var site: URL { connection.baseURL }
@@ -83,23 +83,23 @@ struct JiraClient: Sendable {
         let project: String
     }
 
-    /// The raw issue with every field and the site's field names (`names`).
-    func issueJSON(_ key: String) async throws -> JSONValue {
-        try await send("rest/api/3/issue/\(key)", query: [URLQueryItem(name: "fields", value: "*all"), URLQueryItem(name: "expand", value: "names")])
-    }
+    /// A workflow move, as Atlassian's `jira_issue_transitions` gives it.
+    struct Transition: Sendable, Hashable, Identifiable {
+        let id: String
+        let name: String
+        /// The status it leads to.
+        var to: String?
 
-    /// The newest comments, newest first: the issue itself only carries the oldest page.
-    func latestComments(_ key: String, limit: Int = 100) async throws -> [JSONValue] {
-        try await send("rest/api/3/issue/\(key)/comment",
-                       query: [URLQueryItem(name: "orderBy", value: "-created"), URLQueryItem(name: "maxResults", value: "\(limit)")])["comments"]?.array ?? []
-    }
+        init(id: String, name: String, to: String? = nil) {
+            self.id = id
+            self.name = name
+            self.to = to
+        }
 
-    func transitions(_ key: String) async throws -> [(id: String, name: String)] {
-        let result = try await send("rest/api/3/issue/\(key)/transitions")
-        return result["transitions"]?.array?.compactMap { item in
+        init?(item: JSONValue) {
             guard let id = item["id"]?.string, let name = item["name"]?.string else { return nil }
-            return (id, name)
-        } ?? []
+            self.init(id: id, name: name, to: item["to"]?["name"]?.string)
+        }
     }
 
     func transition(_ key: String, to transitionID: String) async throws {
@@ -123,11 +123,6 @@ struct JiraClient: Sendable {
         _ = try await send("rest/api/3/issue/\(key)/comment/\(id)", method: "DELETE")
     }
 
-    /// The signed-in user's account id (whose comments can be edited).
-    func myAccountID() async throws -> String {
-        try await send("rest/api/3/myself")["accountId"]?.string ?? ""
-    }
-
     /// A reaction on a comment: an emoji (Atlassian's id is the Unicode code point in hex), how
     /// many people chose it, and whether the user did.
     struct Reaction: Sendable, Hashable {
@@ -141,21 +136,6 @@ struct JiraClient: Sendable {
         }
 
         static let choices = ["1f44d", "1f44f", "1f525", "2764", "1f604", "1f440", "2705", "1f64f"]
-    }
-
-    /// Reactions on comments, by comment id. Jira's reactions service is the one its web app
-    /// uses (not part of the documented REST API), so callers treat a failure as "no reactions".
-    func reactions(commentIDs: [String]) async throws -> [String: [Reaction]] {
-        guard !commentIDs.isEmpty else { return [:] }
-        let result = try await send("rest/reactions/1.0/reactions/view",
-                                    query: [URLQueryItem(name: "commentIds", value: commentIDs.joined(separator: ","))])
-        var byComment: [String: [Reaction]] = [:]
-        for item in result.array ?? result["reactions"]?.array ?? [] {
-            guard let comment = item["commentId"]?.string ?? item["commentId"]?.int.map(String.init),
-                  let emoji = item["emojiId"]?.string else { continue }
-            byComment[comment, default: []].append(Reaction(emojiID: emoji, count: item["count"]?.int ?? 1, mine: item["reacted"]?.bool ?? false))
-        }
-        return byComment
     }
 
     func react(commentID: String, emojiID: String) async throws {

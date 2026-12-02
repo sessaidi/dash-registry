@@ -55,21 +55,18 @@ struct JiraClientTests {
         JiraClient(connection: FakeAtlassian(host: host).connection!)
     }
 
-    @Test func transitionsAndComment() async throws {
+    @Test func transitionAndComment() async throws {
         StubProtocol.serve("write.test", routes: [
-            "GET /rest/api/3/issue/WEB-3/transitions": #"{"transitions":[{"id":"11","name":"Start"},{"id":"21","name":"Code Review"},{"name":"broken"}]}"#,
             "POST /rest/api/3/issue/WEB-3/transitions": "",
             "POST /rest/api/3/issue/WEB-3/comment": #"{"id":"100"}"#,
         ])
         let client = Self.client("write.test")
-        let transitions = try await client.transitions("WEB-3")
-        #expect(transitions.map(\.id) == ["11", "21"] && transitions.map(\.name) == ["Start", "Code Review"])
-
         try await client.transition("WEB-3", to: "21")
         try await client.comment("WEB-3", text: "First.\n\nSecond.")
         let requests = StubProtocol.requests("write.test")
-        #expect(requests[1].jsonBody == ["transition": ["id": "21"]])
-        #expect(requests[2].jsonBody == [
+        #expect(requests.allSatisfy { $0.httpMethod == "POST" })
+        #expect(requests[0].jsonBody == ["transition": ["id": "21"]])
+        #expect(requests[1].jsonBody == [
             "body": ["type": "doc", "version": 1, "content": [
                 ["type": "paragraph", "content": [["type": "text", "text": "First."]]],
                 ["type": "paragraph", "content": [["type": "text", "text": "Second."]]],
@@ -79,9 +76,9 @@ struct JiraClientTests {
 
     @Test func errorsSurfaceJiraMessages() async throws {
         StubProtocol.serve("error.test") { _ in (400, Data(#"{"errorMessages":["The value 'NOPE' does not exist for the field 'project'."]}"#.utf8)) }
-        await #expect(throws: HTTPError.self) { try await Self.client("error.test").transitions("NOPE-1") }
+        await #expect(throws: HTTPError.self) { try await Self.client("error.test").transition("NOPE-1", to: "11") }
         do {
-            _ = try await Self.client("error.test").transitions("NOPE-1")
+            try await Self.client("error.test").transition("NOPE-1", to: "11")
         } catch {
             #expect(error.localizedDescription == "Jira error 400: The value 'NOPE' does not exist for the field 'project'.")
         }
@@ -91,36 +88,26 @@ struct JiraClientTests {
 @MainActor
 @Suite("Jira issue view")
 struct JiraIssueViewTests {
-    @Test func issueViewReadsEveryField() async throws {
-        StubProtocol.serve("view.test", routes: [
-            "GET /rest/api/3/issue/KAN-6107": """
-                {"id":"501","key":"KAN-6107","names":{"customfield_1":"Story Points","customfield_2":"Sprint","customfield_3":"Domain(s)",
-                  "customfield_4":"Rank","customfield_5":"Assigned Tester"},
-                 "fields":{"summary":"Export account data","status":{"name":"Backlog","statusCategory":{"key":"new"}},
-                  "issuetype":{"name":"Story"},"priority":{"name":"High"},"project":{"name":"Platform Squad"},
-                  "assignee":{"displayName":"Ada Lovelace"},"reporter":{"displayName":"Grace H"},
-                  "parent":{"key":"KAN-6042","fields":{"summary":"Account data export","issuetype":{"name":"Epic"}}},
-                  "subtasks":[{"key":"KAN-1","fields":{"summary":"Sub","status":{"name":"Done","statusCategory":{"key":"done"}}}}],
-                  "issuelinks":[{"type":{"inward":"is related to","outward":"relates to"},
-                    "inwardIssue":{"key":"KAN-6106","fields":{"summary":"Export audit log","status":{"name":"In Review","statusCategory":{"key":"indeterminate"}}}}}],
-                  "comment":{"comments":[{"id":"1","author":{"displayName":"A"},"body":{"type":"doc","content":[]}},
-                                         {"id":"2","author":{"displayName":"B"},"body":{"type":"doc","content":[]}}]},
-                  "components":[{"name":"API"}],"fixVersions":[],"duedate":"2026-12-01",
-                  "customfield_1":3.0,"customfield_2":[{"name":"S1","state":"closed"},{"name":"KAN - Y26Q4S4","state":"active"}],
-                  "customfield_3":[{"value":"Backend"}],"customfield_4":"0|i0abc:","customfield_5":null}}
-                """,
-        ])
-        let detail = try await JiraClientTests.client("view.test").issueView("KAN-6107")
-        #expect(detail.issue.id == "501" && detail.project == "Platform Squad" && detail.reporter == "Grace H")
+    /// The sheet reads the issue Atlassian stored (`jira.issue_view`), in Jira's shape: nothing
+    /// is asked of Jira by Jira Board.
+    @Test func issueViewReadsEveryStoredField() async throws {
+        let (feature, host, atlassian) = makeFeature(host: "view.test")
+        defer { withExtendedLifetime(host) {} }
+        let stored = try storedIssueView("KAN-6107")
+        atlassian.jira = { fetcher, input in fetcher == "jira.issue_view" && input["key"] == "KAN-6107" ? stored : nil }
+        let detail = try await feature.issueDetail("KAN-6107")
+        #expect(detail.issue.id == "501" && detail.issue.summary == "Export account data" && detail.project == "Platform Squad" && detail.reporter == "Grace")
+        #expect(detail.url.absoluteString == "https://acme.atlassian.net/browse/KAN-6107")
         #expect(detail.parent?.key == "KAN-6042" && detail.parent?.type == "Epic")
         #expect(detail.subtasks.map(\.key) == ["KAN-1"])
         #expect(detail.links.first?.relation == "is related to" && detail.links.first?.key == "KAN-6106")
-        #expect(detail.comments.map(\.id) == ["2", "1"])
-        #expect(detail.storyPoints == "3" && detail.sprint == "KAN - Y26Q4S4")
+        // Atlassian keeps the newest comments first, with their authors' account ids.
+        #expect(detail.comments.map(\.id) == ["10002", "10001"] && detail.comments.first?.authorID == "acc-sam")
+        #expect(detail.storyPoints == "3" && detail.sprint == "KAN - Sprint 4")
         #expect(detail.fields == [JiraIssueDetail.Field(id: "customfield_3", name: "Domain(s)", value: "Backend")])
         #expect(detail.components == ["API"] && detail.due == "2026-12-01")
-        let request = try #require(StubProtocol.requests("view.test").first)
-        #expect(request.query("fields") == "*all" && request.query("expand") == "names")
+        #expect(atlassian.fetched("jira.issue_view") == [["key": "KAN-6107"]])
+        #expect(StubProtocol.requests("view.test").isEmpty)
     }
 
     @Test func displayValues() {
@@ -160,17 +147,6 @@ struct JiraIssueViewTests {
         let mention = try JSONValue.parse(#"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"mention","attrs":{"id":"1","text":"@A"}}]}]}"#)
         let list = try JSONValue.parse(#"{"type":"doc","content":[{"type":"bulletList","content":[]}]}"#)
         #expect(!JiraClient.isPlainText(linked) && !JiraClient.isPlainText(mention) && !JiraClient.isPlainText(list))
-    }
-
-    @Test func manyCommentsShowTheNewest() async throws {
-        StubProtocol.serve("comments.test", routes: [
-            "GET /rest/api/3/issue/KAN-9": #"{"key":"KAN-9","fields":{"comment":{"total":120,"comments":[{"id":"1","body":{"type":"doc","content":[]}}]}}}"#,
-            "GET /rest/api/3/issue/KAN-9/comment": #"{"comments":[{"id":"120","body":{"type":"doc","content":[]}},{"id":"119","body":{"type":"doc","content":[]}}]}"#,
-        ])
-        let detail = try await JiraClientTests.client("comments.test").issueView("KAN-9")
-        #expect(detail.comments.map(\.id) == ["120", "119"])
-        let latest = try #require(StubProtocol.requests("comments.test").last)
-        #expect(latest.query("orderBy") == "-created")
     }
 
     @Test func acceptanceCriteriaLeaveTheDescription() throws {

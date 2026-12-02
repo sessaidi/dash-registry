@@ -25,7 +25,7 @@ struct JiraIssueSheet: View {
     @State private var pullRequests: (count: Int, state: String?)?
     /// This ticket's worktrees on this Mac, from the Agents plugin's scan (empty without it).
     @State private var worktrees: [JSONValue] = []
-    @State private var transitions: [(id: String, name: String)] = []
+    @State private var transitions: [JiraClient.Transition] = []
     @State private var comment = ""
     @State private var error: String?
     @State private var busy = false
@@ -485,31 +485,33 @@ struct JiraIssueSheet: View {
         key = other
     }
 
-    /// Loads `key`. The task is cancelled when the issue changes; nothing it read afterwards is
-    /// kept, so a slow answer for the previous issue can't land on this one.
+    /// Loads `key` from what the Atlassian integration fetched into Dash: the stored copy shows at
+    /// once (offline too), then Atlassian fetches it again and the sheet re-reads it. The task is
+    /// cancelled when the issue changes; nothing it read afterwards is kept, so a slow answer for
+    /// the previous issue can't land on this one.
     private func load() async {
-        guard let client = try? jira?.client else { return }
+        guard let jira else { return }
         let key = key
         var current: Bool { !Task.isCancelled && self.key == key }
         error = nil
-        do {
-            let loaded = try await client.issueView(key)
+        if detail == nil, let stored = await jira.storedIssueDetail(key) {
             guard current else { return }
-            detail = loaded
-            if me.isEmpty { me = (try? await client.myAccountID()) ?? "" }
-            let read = try? await client.reactions(commentIDs: loaded.comments.map(\.id))
-            let moves = (try? await client.transitions(key)) ?? []
-            let prs = loaded.issue.id.isEmpty ? nil : try? await jira?.pullRequests(issueID: loaded.issue.id)
+            detail = stored
+        }
+        do {
+            let loaded = try await jira.sheetData(key)
             let trees = await ticketWorktrees(key)
             guard current else { return }
+            detail = loaded.detail
+            if !loaded.me.isEmpty { me = loaded.me }
             worktrees = trees
-            reactions = read ?? [:]
-            reactionsAvailable = read != nil
-            transitions = moves
-            pullRequests = prs
+            reactions = loaded.reactions ?? [:]
+            reactionsAvailable = loaded.reactions != nil
+            transitions = loaded.transitions
+            pullRequests = loaded.pullRequests
         } catch {
             guard current else { return }
-            self.error = error.localizedDescription
+            self.error = detail == nil ? error.localizedDescription : "Showing what Dash stored earlier: \(error.localizedDescription)"
         }
     }
 

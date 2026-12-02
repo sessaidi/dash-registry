@@ -1,9 +1,10 @@
 import DashKit
 import Foundation
 
-/// Everything the issue view shows, read from one `GET issue?fields=*all&expand=names`: the
-/// description and comments as Atlassian Document Format (drawn by `ADFView`), sub-tasks, linked
-/// issues, the details sidebar, and the site's custom fields by their display names.
+/// Everything the issue view shows, from the issue Atlassian stores for it (`jira.issue_view`, in
+/// the shape of Jira's `GET issue?fields=*all&expand=names`): the description and comments as
+/// Atlassian Document Format (drawn by `ADFView`), sub-tasks, linked issues, the details sidebar,
+/// and the site's custom fields by their display names.
 struct JiraIssueDetail: Sendable {
     /// Another issue as the view lists it: parent, sub-task or link.
     struct Related: Sendable, Hashable, Identifiable {
@@ -228,15 +229,5 @@ struct JiraIssueDetail: Sendable {
         default:
             return nil
         }
-    }
-}
-
-extension JiraClient {
-    /// The issue view's data: every field, with the site's field names.
-    func issueView(_ key: String) async throws -> JiraIssueDetail {
-        let json = try await issueJSON(key)
-        let page = json["fields"]?["comment"]
-        let latest = (page?["total"]?.int ?? 0) > (page?["comments"]?.array?.count ?? 0) ? try? await latestComments(key) : nil
-        return JiraIssueDetail(json: json, url: browseURL(key), latestComments: latest)
     }
 }

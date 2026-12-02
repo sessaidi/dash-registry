@@ -125,11 +125,15 @@ final class FakeAtlassian: Integration {
     private(set) var reads: [(reader: String, input: JSONValue)] = []
     private(set) var fetches: [(fetcher: String, input: JSONValue)] = []
     static let readers = ["jira.issue": "jira_issue", "jira.search": "jira_jql_search", "jira.board": "jira_board", "jira.boards": "jira_boards",
-                          "jira.development": "jira_issue_development"]
+                          "jira.development": "jira_issue_development", "jira.issue_view": "jira_issue_view", "jira.transitions": "jira_issue_transitions",
+                          "jira.myself": "jira_myself", "jira.reactions": "jira_comment_reactions"]
+    /// Fetchers this Atlassian doesn't have yet (an older version).
+    var without: Set<String> = []
+    private var readers: [String: String] { Self.readers.filter { !without.contains($0.key) } }
 
     var tools: [DashiiTool] {
         guard fetchesThenReads else { return [] }
-        return Self.readers.sorted { $0.key < $1.key }.map { fetcher, name in
+        return readers.sorted { $0.key < $1.key }.map { fetcher, name in
             DashiiTool(name: name, description: name) { [weak self] input in
                 guard let self else { return nil }
                 reads.append((name, input))
@@ -143,7 +147,7 @@ final class FakeAtlassian: Integration {
 
     var fetchers: [DataFetcher] {
         guard fetchesThenReads else { return [] }
-        return Self.readers.keys.sorted().map { fetcher in
+        return readers.keys.sorted().map { fetcher in
             DataFetcher(name: fetcher, summary: fetcher) { [weak self] input in
                 guard let self else { return [:] }
                 fetches.append((fetcher, input))
@@ -216,6 +220,27 @@ func issueItem(_ key: String, summary: String = "Summary", statusID: String = "3
     ["id": .string(id), "key": .string(key), "summary": .string(summary), "status": .string(status), "status_id": .string(statusID),
      "status_category": .string(category), "type": "Story", "priority": "High", "assignee": assignee.map(JSONValue.string) ?? .null,
      "labels": ["web", "q2"], "updated": .string(updated), "url": .string("https://acme.atlassian.net/browse/\(key)")]
+}
+
+/// An issue as Atlassian's `jira_issue_view` stores it: Jira's shape (`fields`, the custom fields'
+/// `names`), the newest comments first beside it, and its link.
+func storedIssueView(_ key: String, id: String = "501") throws -> JSONValue {
+    try JSONValue.parse("""
+        {"id":"\(id)","key":"\(key)","url":"https://acme.atlassian.net/browse/\(key)","story_points":3,
+         "names":{"customfield_1":"Story Points","customfield_2":"Sprint","customfield_3":"Domain(s)","customfield_4":"Rank"},
+         "fields":{"summary":"Export account data","status":{"id":"1","name":"Backlog","statusCategory":{"key":"new"}},
+          "issuetype":{"name":"Story"},"priority":{"name":"High"},"project":{"name":"Platform Squad"},
+          "assignee":{"accountId":"acc-ada","displayName":"Ada"},"reporter":{"accountId":"acc-grace","displayName":"Grace"},
+          "parent":{"key":"KAN-6042","fields":{"summary":"Account data export","issuetype":{"name":"Epic"}}},
+          "subtasks":[{"key":"KAN-1","fields":{"summary":"Sub","status":{"name":"Done","statusCategory":{"key":"done"}}}}],
+          "issuelinks":[{"type":{"inward":"is related to","outward":"relates to"},
+            "inwardIssue":{"key":"KAN-6106","fields":{"summary":"Export audit log","status":{"name":"In Review","statusCategory":{"key":"indeterminate"}}}}}],
+          "components":[{"name":"API"}],"fixVersions":[],"duedate":"2026-12-01",
+          "customfield_1":3.0,"customfield_2":[{"name":"S1","state":"closed"},{"name":"KAN - Sprint 4","state":"active"}],
+          "customfield_3":[{"value":"Backend"}],"customfield_4":"0|i0abc:"},
+         "comments":[{"id":"10002","author":{"accountId":"acc-sam","displayName":"Sam"},"created":"2026-11-10T10:00:00.000+0000","body":{"type":"doc","content":[]}},
+                     {"id":"10001","author":{"accountId":"acc-ada","displayName":"Ada"},"created":"2026-11-09T10:00:00.000+0000","body":{"type":"doc","content":[]}}]}
+        """)
 }
 
 /// A Jira issue as the REST API returns it (the issue sheet reads it whole).
