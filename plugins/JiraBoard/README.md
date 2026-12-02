@@ -9,7 +9,7 @@ board.
 | | |
 |---|---|
 | Plugin id | `jira-board` (folder `JiraBoard`) |
-| Version | 1.16.0 |
+| Version | 1.17.0 |
 | Minimum DashKit | 2.4.0 |
 | Layer | feature (provides `jira-board`) |
 | Requires | `atlassian` |
