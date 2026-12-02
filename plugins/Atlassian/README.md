@@ -77,6 +77,24 @@ and `jira_cache` (issues, else search hits), each row with `synced_at` and `stal
 
 Nothing here writes to Jira or Confluence, and no tool needs approval.
 
+## Tables
+
+Atlassian keeps typed tables of the Jira data its fetchers stored, in its own file
+(`~/Library/Application Support/Dash/Ingest/atlassian.store`, not Dash's database). They mirror
+the fetch cache and are rebuilt from it when the file is made again.
+
+| Table | Filled by | One row per |
+|---|---|---|
+| `AtlassianIssue` | `jira.my_issues`, `jira.search`, `jira.board` (its issues), `jira.issue` | Issue key, the newest copy (points and sprint when that copy came from a board) |
+| `AtlassianBoard` | `jira.board` | Board: name, columns and their status ids, estimate field |
+| `AtlassianSprint` | `jira.board` (its active sprints) | Sprint: board, name, state, start, end, goal |
+| `AtlassianComment` | `jira.comments` | Comment: issue key, id, author and account id, date, text |
+
+DashQL reads them as `jira_issues`, `jira_boards`, `jira_sprints` and `jira_comments` (each row
+with `synced_at` and `stale`). A feature reads them directly: compile `Schema/AtlassianSchema.swift`
+into it, take `exports["database"]` (`name`, `folder`, `schema`), check the schema version and
+open the file with `IngestDatabase.reading`.
+
 ## Actions
 
 Everything Dash changes in Jira is one of Atlassian's actions, run by Dash's actions queue
@@ -109,8 +127,8 @@ queue says to check first.
 ## For feature authors
 
 The connection points at the site and sends `Authorization: Basic base64(email:token)` and
-`Accept: application/json`. Exports: `site`, `email`, `accountName`. A feature that reads Jira
-for Dashii reads through these readers (Jira Board's `jira_get_issue` and `jira_search` do)
+`Accept: application/json`. Exports: `site`, `email`, `accountName`. A feature that shows Jira data
+reads Atlassian's tables (see Tables); one that reads Jira for Dashii reads through these readers (Jira Board's `jira_get_issue` and `jira_search` do)
 rather than calling the site from a tool. A feature that syncs Jira calls the fetchers with
 `host.fetch`, then reads their answer: Jira Board syncs its boards and followed tickets through
 `jira.board`, `jira.search` and `jira.development`, and its issue sheet reads `jira.issue_view`,
