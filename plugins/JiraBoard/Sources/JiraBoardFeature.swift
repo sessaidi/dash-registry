@@ -16,7 +16,7 @@ final class JiraBoardFeature: DashExtension {
     let name = "Jira Board"
     let systemImage = "checklist"
     let metadata = ExtensionMetadata(
-        version: "1.17.0", author: .dash, summary: "The Jira issues you follow, in your board's columns or by status.", category: .projectManagement,
+        version: "1.18.0", author: .dash, summary: "The Jira issues you follow, in your board's columns or by status.", category: .projectManagement,
         tags: ["jira", "board"], homepage: "https://github.com/sessaidi/dash-extensions", minimumDashKit: "2.5.0")
     let requires = ["atlassian"]
 
