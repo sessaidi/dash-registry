@@ -77,8 +77,8 @@ pull, a rebase).
 | `jira_follow` | Follows (default) or unfollows a ticket by key in Dash only. It answers at once; the sync runs in the background. | No |
 | `jira_get_issue` | Reader: one issue as the Atlassian integration fetched it (`data_fetch jira.issue`), through its `jira_issue` reader, with `synced_at` and `stale`, or the "fetch first" hint. | No |
 | `jira_search` | Reader: a JQL search as fetched (`data_fetch jira.search`, 25 issues by default, up to 200), through `jira_jql_search`. | No |
-| `jira_add_comment` | Posts a comment on an issue as you. Dash never gives it to Dashii or agents. | Yes |
-| `jira_transition_issue` | Moves an issue through the workflow transition whose name matches, for example "In Progress", as you. Dash never gives it to Dashii or agents. | Yes |
+| `jira_add_comment` | Posts a comment on an issue as you, through Atlassian's `atlassian.issue.comment.add` action. Dash never gives it to Dashii or agents: they propose the action with `action_propose` and you approve it. | Yes |
+| `jira_transition_issue` | Moves an issue through the workflow transition whose name matches, for example "In Progress", as you, through `atlassian.issue.transition`. Dash never gives it to Dashii or agents. | Yes |
 
 `jira_get_issue` and `jira_search` need Atlassian 1.7 or later (the version that fetches, then
 reads), and the sync needs 1.8; with an older one they say to update it.
@@ -89,7 +89,10 @@ full (`jira.issue_view`), your account (`jira.myself`, fetched once), the commen
 (`jira.development`). It shows the stored copy at once, offline too, then asks Atlassian to fetch
 it again and re-reads it. A move from the sheet or `jira_transition_issue` reads the transitions
 the same way, fetched just before the move. Your comments, edits, deletions, reactions and moves
-are still sent to Jira directly, as you.
+are Atlassian's actions (`atlassian.issue.*`), run by Dash's actions queue as your own clicks:
+they run at once, show in Settings › Automation › Actions (and the Actions tab of Jira Board's
+page) with what they did, and offer Undo where Jira allows it. Jira Board never writes to Jira
+itself; it needs Atlassian 1.9 or later and a Dash with DashKit 2.5.
 
 ## Events
 

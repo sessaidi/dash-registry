@@ -1,9 +1,10 @@
 import DashKit
 import Foundation
 
-/// Jira Cloud REST client over the `atlassian` integration's connection, for what the user does
-/// (comment, move, react). Everything Jira Board reads, the issue sheet included, comes through
-/// the Atlassian integration's fetchers into Dash's database (`JiraBoardFeature.fromAtlassian`).
+/// Jira Board's view of the `atlassian` integration's connection: the site, Jira's shapes and the
+/// documents it posts. It sends nothing itself. Reads come through Atlassian's fetchers into
+/// Dash's database (`JiraBoardFeature.fromAtlassian`); writes are Atlassian's actions, run by the
+/// actions queue (`JiraBoardFeature.perform`).
 struct JiraClient: Sendable {
     let connection: IntegrationConnection
     var site: URL { connection.baseURL }
@@ -62,18 +63,6 @@ struct JiraClient: Sendable {
         let statusIDs: [String]
     }
 
-    private func url(_ path: String, query: [URLQueryItem] = []) -> URL {
-        var components = URLComponents(url: site.appending(path: path), resolvingAgainstBaseURL: false)!
-        if !query.isEmpty { components.queryItems = query }
-        return components.url!
-    }
-
-    private func send(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: JSONValue? = nil) async throws -> JSONValue {
-        let request = try HTTP.request(url(path, query: query), method: method, body: body, headers: ["Accept": "application/json"])
-        let (data, _) = try await connection.send(request, service: "Jira")
-        return data.isEmpty ? .null : try JSONValue.parse(data)
-    }
-
     func browseURL(_ key: String) -> URL { site.appending(path: "browse/\(key)") }
 
     struct BoardInfo: Sendable, Hashable, Identifiable {
@@ -102,27 +91,6 @@ struct JiraClient: Sendable {
         }
     }
 
-    func transition(_ key: String, to transitionID: String) async throws {
-        _ = try await send("rest/api/3/issue/\(key)/transitions", method: "POST", body: ["transition": ["id": .string(transitionID)]])
-    }
-
-    func comment(_ key: String, text: String) async throws {
-        try await comment(key, document: Self.document(text))
-    }
-
-    /// Posts a comment written as Atlassian Document Format (a reply with a mention and a quote).
-    func comment(_ key: String, document: JSONValue) async throws {
-        _ = try await send("rest/api/3/issue/\(key)/comment", method: "POST", body: ["body": document])
-    }
-
-    func editComment(_ key: String, id: String, text: String) async throws {
-        _ = try await send("rest/api/3/issue/\(key)/comment/\(id)", method: "PUT", body: ["body": Self.document(text)])
-    }
-
-    func deleteComment(_ key: String, id: String) async throws {
-        _ = try await send("rest/api/3/issue/\(key)/comment/\(id)", method: "DELETE")
-    }
-
     /// A reaction on a comment: an emoji (Atlassian's id is the Unicode code point in hex), how
     /// many people chose it, and whether the user did.
     struct Reaction: Sendable, Hashable {
@@ -136,14 +104,6 @@ struct JiraClient: Sendable {
         }
 
         static let choices = ["1f44d", "1f44f", "1f525", "2764", "1f604", "1f440", "2705", "1f64f"]
-    }
-
-    func react(commentID: String, emojiID: String) async throws {
-        _ = try await send("rest/reactions/1.0/reactions", method: "POST", body: ["commentId": .string(commentID), "emojiId": .string(emojiID)])
-    }
-
-    func unreact(commentID: String, emojiID: String) async throws {
-        _ = try await send("rest/reactions/1.0/reactions/\(commentID)/\(emojiID)", method: "DELETE")
     }
 
     /// Plain text as a document: one paragraph per blank-line-separated block, lines kept.

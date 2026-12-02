@@ -76,7 +76,7 @@ extension JiraBoardFeature {
             ) { [weak self] input in
                 guard let self else { return nil }
                 let request = try input.toolInput(CommentInput.self)
-                try await client.comment(request.key, text: request.text)
+                try await perform("atlassian.issue.comment.add", ["key": .string(request.key), "text": .string(request.text)])
                 return "commented"
             },
             DashiiTool(

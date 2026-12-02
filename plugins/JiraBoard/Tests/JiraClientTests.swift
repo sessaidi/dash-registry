@@ -55,33 +55,13 @@ struct JiraClientTests {
         JiraClient(connection: FakeAtlassian(host: host).connection!)
     }
 
-    @Test func transitionAndComment() async throws {
-        StubProtocol.serve("write.test", routes: [
-            "POST /rest/api/3/issue/WEB-3/transitions": "",
-            "POST /rest/api/3/issue/WEB-3/comment": #"{"id":"100"}"#,
-        ])
-        let client = Self.client("write.test")
-        try await client.transition("WEB-3", to: "21")
-        try await client.comment("WEB-3", text: "First.\n\nSecond.")
-        let requests = StubProtocol.requests("write.test")
-        #expect(requests.allSatisfy { $0.httpMethod == "POST" })
-        #expect(requests[0].jsonBody == ["transition": ["id": "21"]])
-        #expect(requests[1].jsonBody == [
-            "body": ["type": "doc", "version": 1, "content": [
+    @Test func textBecomesADocument() {
+        #expect(JiraClient.document("First.\n\nSecond.") == [
+            "type": "doc", "version": 1, "content": [
                 ["type": "paragraph", "content": [["type": "text", "text": "First."]]],
                 ["type": "paragraph", "content": [["type": "text", "text": "Second."]]],
-            ]],
+            ],
         ])
-    }
-
-    @Test func errorsSurfaceJiraMessages() async throws {
-        StubProtocol.serve("error.test") { _ in (400, Data(#"{"errorMessages":["The value 'NOPE' does not exist for the field 'project'."]}"#.utf8)) }
-        await #expect(throws: HTTPError.self) { try await Self.client("error.test").transition("NOPE-1", to: "11") }
-        do {
-            try await Self.client("error.test").transition("NOPE-1", to: "11")
-        } catch {
-            #expect(error.localizedDescription == "Jira error 400: The value 'NOPE' does not exist for the field 'project'.")
-        }
     }
 }
 

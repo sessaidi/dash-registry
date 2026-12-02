@@ -17,7 +17,7 @@ final class JiraBoardFeature: DashExtension {
     let systemImage = "checklist"
     let metadata = ExtensionMetadata(
         version: "1.16.0", author: .dash, summary: "The Jira issues you follow, in your board's columns or by status.", category: .projectManagement,
-        tags: ["jira", "board"], homepage: "https://github.com/sessaidi/dash-extensions", minimumDashKit: "2.4.0")
+        tags: ["jira", "board"], homepage: "https://github.com/sessaidi/dash-extensions", minimumDashKit: "2.5.0")
     let requires = ["atlassian"]
 
     /// A followed board, with the columns it had at the last sync.
@@ -250,15 +250,25 @@ final class JiraBoardFeature: DashExtension {
     /// what Atlassian fetched into Dash just now (a move depends on the current status); the move
     /// itself is the user's write, sent as them.
     func move(_ key: String, toStatus name: String) async throws -> String {
-        let client = try client
         let options = try await transitions(key)
         guard let match = options.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame })
             ?? options.first(where: { $0.to?.localizedCaseInsensitiveCompare(name) == .orderedSame })
             ?? options.first(where: { $0.name.localizedCaseInsensitiveContains(name) }) else {
             throw ToolError("No transition named \"\(name)\" for \(key). Available: \(options.map(\.name).joined(separator: ", ")).")
         }
-        try await client.transition(key, to: match.id)
+        try await perform("atlassian.issue.transition", ["key": .string(key), "status": .string(match.name)])
         await sync()
         return match.name
+    }
+
+    /// Runs one of Atlassian's actions because the user clicked something here: Jira Board never
+    /// writes to Jira itself, the actions queue does (and keeps the record, retries and undo).
+    @discardableResult
+    func perform(_ action: String, _ input: JSONValue) async throws -> ActionRecord {
+        guard let host else { throw ToolError("Jira Board isn't started.") }
+        guard host.executors.contains(where: { $0.id == action }) else {
+            throw ToolError("Update the Atlassian plugin (1.9 or later): Jira Board writes to Jira through its actions.")
+        }
+        return try await host.perform(action, input, cause: "From Jira Board")
     }
 }

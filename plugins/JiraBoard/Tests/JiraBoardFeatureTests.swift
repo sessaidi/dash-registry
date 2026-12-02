@@ -24,7 +24,7 @@ struct JiraBoardFeatureTests {
     @Test func identityMatchesBuiltIn() {
         let feature = JiraBoardFeature(defaults: UserDefaults(suiteName: "jira-board-tests-\(UUID().uuidString)")!)
         #expect(feature.id == "jira-board" && feature.storagePrefix == "jira-board")
-        #expect(feature.metadata.version == "1.16.0" && feature.metadata.minimumDashKit == "2.4.0")
+        #expect(feature.metadata.version == "1.16.0" && feature.metadata.minimumDashKit == "2.5.0")
         #expect(feature.requires == ["atlassian"] && feature.layer == .feature)
         #expect(feature.widgets.map(\.kind) == ["jira.board"])
         #expect(feature.widgets.first?.sizeLimits == GridLimits(minW: 4, minH: 6, maxW: 12, maxH: 24))
@@ -207,6 +207,21 @@ struct JiraBoardFeatureTests {
         let result = try await tool(feature, "jira_add_comment").run(["key": "WEB-4", "text": "Looks good."])
         #expect(result == "commented")
         #expect(StubProtocol.requests("comment.test").first?.jsonBody?["body"]?["content"]?[0]?["content"]?[0]?["text"] == "Looks good.")
+    }
+
+    @Test func writesGoThroughAtlassiansActions() async throws {
+        StubProtocol.serve("queue.test", routes: ["POST /rest/api/3/issue/WEB-4/comment": #"{"id":"7"}"#])
+        let (feature, host, atlassian) = makeFeature(host: "queue.test")
+        defer { withExtendedLifetime(host) {} }
+        try await feature.perform("atlassian.issue.comment.add", ["key": "WEB-4", "text": "On it."])
+        // The user's own click: run at once, recorded in the queue with where it came from.
+        let record = try #require(host.actionQueue.records.first)
+        #expect(record.status == .done && record.requester == .user && record.cause == "From Jira Board")
+        #expect(atlassian.performed.map(\.action) == ["atlassian.issue.comment.add"])
+        // An Atlassian without actions (before 1.9) is told to update.
+        await #expect(throws: ToolError("Update the Atlassian plugin (1.9 or later): Jira Board writes to Jira through its actions.")) {
+            try await feature.perform("atlassian.issue.label.add", ["key": "WEB-4", "label": "x"])
+        }
     }
 
     @Test func transitionToolMatchesByName() async throws {

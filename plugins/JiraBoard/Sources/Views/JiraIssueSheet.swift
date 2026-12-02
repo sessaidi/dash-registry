@@ -173,7 +173,7 @@ struct JiraIssueSheet: View {
             Button("Delete", role: .destructive) {
                 guard let comment = deleting else { return }
                 run {
-                    try await jira?.client.deleteComment(key, id: comment.id)
+                    try await jira?.perform("atlassian.issue.comment.delete", ["key": .string(key), "id": .string(comment.id)])
                     reload += 1
                 }
             }
@@ -206,12 +206,12 @@ struct JiraIssueSheet: View {
                     let text = comment
                     let parent = replyingTo
                     run {
-                        guard let client = try jira?.client else { return }
+                        guard let jira else { return }
                         if let parent {
-                            try await client.comment(key, document: JiraClient.reply(
-                                to: parent.authorID, name: parent.author, quoting: JiraClient.plainText(parent.body), text: text))
+                            try await jira.perform("atlassian.issue.comment.add", ["key": .string(key), "document": JiraClient.reply(
+                                to: parent.authorID, name: parent.author, quoting: JiraClient.plainText(parent.body), text: text)])
                         } else {
-                            try await client.comment(key, text: text)
+                            try await jira.perform("atlassian.issue.comment.add", ["key": .string(key), "text": .string(text)])
                         }
                         comment = ""
                         replyingTo = nil
@@ -245,7 +245,7 @@ struct JiraIssueSheet: View {
                         Button("Save") {
                             let text = editText
                             run {
-                                try await jira?.client.editComment(key, id: comment.id, text: text)
+                                try await jira?.perform("atlassian.issue.comment.edit", ["key": .string(key), "id": .string(comment.id), "text": .string(text)])
                                 editing = nil
                                 reload += 1
                             }
@@ -330,9 +330,8 @@ struct JiraIssueSheet: View {
         Task {
             defer { reacting.remove(sending) }
             do {
-                guard let client = try jira?.client else { return }
-                if removing { try await client.unreact(commentID: comment.id, emojiID: emojiID) }
-                else { try await client.react(commentID: comment.id, emojiID: emojiID) }
+                try await jira?.perform(removing ? "atlassian.issue.comment.unreact" : "atlassian.issue.comment.react",
+                                        ["key": .string(key), "comment_id": .string(comment.id), "emoji": .string(emojiID)])
             } catch {
                 reactions[comment.id] = before
                 self.error = "Jira didn't take the reaction: \(error.localizedDescription)"

@@ -106,6 +106,42 @@ final class FakeAtlassian: Integration {
         self.host = host
     }
 
+    /// Actions Jira Board asked Atlassian to run (DashKit 2.5): id and input.
+    private(set) var performed: [(action: String, input: JSONValue)] = []
+
+    /// Atlassian 1.9's writes, sent to the stubbed site like the real executors do.
+    var executors: [ActionExecutor] {
+        func executor(_ id: String, send: @escaping @MainActor (JSONValue) async throws -> JSONValue) -> ActionExecutor {
+            ActionExecutor(id: id, title: id, summary: id, target: { $0["key"]?.string ?? "" }) { [weak self] input in
+                self?.performed.append((id, input))
+                return try await send(input)
+            }
+        }
+        return [
+            executor("atlassian.issue.transition") { [weak self] input in
+                guard let self else { return nil }
+                let key = input["key"]?.string ?? ""
+                let options = try jira("jira.transitions", ["key": .string(key)])?["transitions"]?.array ?? []
+                guard let id = options.first(where: { $0["name"]?.string == input["status"]?.string })?["id"] else { throw ToolError("No such transition.") }
+                return try await post("rest/api/3/issue/\(key)/transitions", ["transition": ["id": id]])
+            },
+            executor("atlassian.issue.comment.add") { [weak self] input in
+                let body = input["document"] ?? JiraClient.document(input["text"]?.string ?? "")
+                return try await self?.post("rest/api/3/issue/\(input["key"]?.string ?? "")/comment", ["body": body]) ?? nil
+            },
+            executor("atlassian.issue.comment.edit") { _ in [:] },
+            executor("atlassian.issue.comment.delete") { _ in [:] },
+            executor("atlassian.issue.comment.react") { _ in [:] },
+            executor("atlassian.issue.comment.unreact") { _ in [:] },
+        ]
+    }
+
+    private func post(_ path: String, _ body: JSONValue) async throws -> JSONValue {
+        guard let connection, let url = connection.url(path) else { throw ToolError("Not connected.") }
+        let (data, _) = try await connection.send(try HTTP.request(url, method: "POST", body: body), service: "Jira")
+        return data.isEmpty ? [:] : try JSONValue.parse(data)
+    }
+
     var isConnected: Bool { connected }
     var connection: IntegrationConnection? {
         guard connected else { return nil }
