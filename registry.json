@@ -234,14 +234,14 @@
       "id": "jira-board",
       "name": "Jira Board",
       "kind": "feature",
-      "version": "1.17.0",
+      "version": "1.18.0",
       "plugin": {
-        "download": "dist/jira-board-1.17.0.dashplugin.zip",
+        "download": "dist/jira-board-1.18.0.dashplugin.zip",
         "minimumDashKit": "2.5.0",
         "provides": [
           "jira-board"
         ],
-        "sha256": "1c7b7a96ad510598c85b6009e1ad1c54dee748f6fc0c7c7696469b2d3486e4a9"
+        "sha256": "82271ef4da9861a6c75cf96b7b8cf012cd2b66feaf45889bde09d6154773fd48"
       },
       "description": "The Jira issues you follow, in your board's columns or by status, with Claude tools to search, comment and move tickets.",
       "icon": "checklist",
