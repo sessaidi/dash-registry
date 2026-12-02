@@ -19,6 +19,7 @@ targets:
     platform: macOS
     sources:
       - Sources
+      - Schema                          # Atlassian's tables, also compiled by the features that read them
       - path: plugin.json               # the bundle describes itself (Contents/Resources/plugin.json)
         buildPhase: resources
       - path: Rules                     # default rules for Claude, as Markdown (Contents/Resources/Rules/<id>.md)
@@ -47,6 +48,7 @@ targets:
     platform: macOS
     sources:
       - Sources
+      - Schema                          # Atlassian's tables, also compiled by the features that read them
       - Tests
       - path: Rules                   # the rules load from the bundle the code runs in
         type: folder

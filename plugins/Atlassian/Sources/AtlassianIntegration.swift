@@ -31,6 +31,10 @@ final class AtlassianIntegration: Integration {
     let schedule: IngestSchedule
     /// The host's mirror of online data (Dash's database); nil until started, and in some tests.
     @ObservationIgnored var mirror: (any SyncedStore)?
+    /// Where `atlassian.store` lives (nil: the tables stay in memory, in tests).
+    @ObservationIgnored let databaseFolder: URL?
+    /// Atlassian's own tables of the Jira data it fetched; nil until started.
+    @ObservationIgnored var database: IngestDatabase?
     /// The clock, for cache ages (tests move it).
     @ObservationIgnored var now: () -> Date = { .now }
 
@@ -42,9 +46,11 @@ final class AtlassianIntegration: Integration {
         defaults: UserDefaults = DashStorage.defaults,
         // Earlier builds kept the token under "atlassian", and before that "jira".
         secrets: SecretStore = SecretStore(extensionID: "atlassian", legacy: ["token": ["atlassian", "jira"]]),
-        session: URLSession? = nil
+        session: URLSession? = nil,
+        databaseFolder: URL? = nil
     ) {
         self.defaults = defaults
+        self.databaseFolder = databaseFolder
         self.secrets = secrets
         self.session = session
         // Earlier builds stored these under "jira".
@@ -78,7 +84,8 @@ final class AtlassianIntegration: Integration {
     }
 
     var exports: JSONValue {
-        ["site": .string(siteURL?.absoluteString ?? site), "email": .string(email), "accountName": accountName.map { .string($0) } ?? .null]
+        let exports: JSONValue = ["site": .string(siteURL?.absoluteString ?? site), "email": .string(email), "accountName": accountName.map { .string($0) } ?? .null]
+        return databaseExport.map { exports.merging(["database": $0]) } ?? exports
     }
 
     func setToken(_ token: String) {
@@ -90,6 +97,7 @@ final class AtlassianIntegration: Integration {
     func start(host: any ExtensionContext) {
         mirror = host.synced
         dropRetiredRecords()
+        openDatabase()
         schedule.start(host: host)
         Task { await verify() }
     }

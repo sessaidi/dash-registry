@@ -7,7 +7,7 @@ import Ingestor
 /// (issues fetched for Dashii). Offline, from the synced mirror; nothing is fetched.
 extension AtlassianIntegration {
     var datasets: [QueryDataset] {
-        [
+        tableDatasets + [
             QueryDataset(name: "confluence", aliases: ["wiki", "pages"], summary: "Confluence pages Dash fetched for Dashii (full pages, else search hits), from the local mirror.",
                          fields: [.init("id", "string", "Page id"), .init("title"), .init("space.key", "string", "Space key", aliases: ["space"]),
                                   .init("updated", "date", "Last edit"), .init("updated_by", "string", "Who edited it last"),

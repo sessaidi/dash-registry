@@ -65,7 +65,7 @@ extension AtlassianIntegration {
 
     static var commentMapper: IngestMapper {
         IngestMapper([
-            "author": "author.displayName", "created": "created",
+            "id": "id", "author": "author.displayName", "author_id": "author.accountId", "created": "created",
             "text": .compute { comment in
                 let text = AtlassianFormats.text(fromADF: comment["body"])
                 return .string(text.count > 4000 ? String(text.prefix(4000)) + "…" : text)

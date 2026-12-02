@@ -20,6 +20,8 @@ extension AtlassianIntegration {
         ingestor.retention = Self.queryRetention
         ingestor.transform = { field, value in field == "key" ? value.uppercased() : value }
         ingestor.validate = Self.validate
+        ingestor.database = database
+        ingestor.tables = ingestTables
         do { ingestor.client = try ingestClient } catch { ingestor.notConnected = error.localizedDescription }
         return ingestor
     }
