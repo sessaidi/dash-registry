@@ -58,10 +58,39 @@ whitespace. Tags and ranges go to the release mirror Releases reads (`git.tag`, 
 `gitlab.tags`. `gitlab_sync_tags` and `gitlab_sync_compare` do the same for
 other extensions; Dashii and agents never get them (`callsService`).
 
+## Tables
+
+GitLab keeps typed tables of what its fetchers stored, in its own file
+(`~/Library/Application Support/Dash/Ingest/gitlab.store`). They mirror the fetch cache and are
+rebuilt from it when the file is made again.
+
+| Table | Filled by | One row per |
+|---|---|---|
+| `GitLabMergeRequest` | `gitlab.merge_requests` | Merge request (`group/project!number`): title, author, draft, update time, pipeline status, URL |
+
+DashQL reads it as `gitlab_merge_requests`, each row with `synced_at` and `stale`.
+
+## Actions
+
+Everything Dash changes on GitLab is one of GitLab's actions, run by Dash's actions queue
+(DashKit 2.5): a feature's button `perform`s one, Dashii, agents and Flows only `propose` one, and
+a proposal waits in Settings › Automation › Actions until you approve it. They need a token with
+the `api` scope.
+
+| Action | What it does | Undo |
+|---|---|---|
+| `gitlab.mr.merge` | Merges a merge request (optionally squashing) | None |
+| `gitlab.mr.approve` / `.unapprove` | Approves a merge request, or withdraws your approval | The opposite |
+| `gitlab.mr.close` / `.reopen` | Closes a merge request, or reopens it | The opposite |
+| `gitlab.mr.comment` | Comments on a merge request | Deletes it |
+| `gitlab.note.delete` | Deletes one of your comments | Posts it again |
+| `gitlab.discussion.resolve` | Resolves a discussion, or reopens it | The opposite |
+
 ## For feature authors
 
-The connection points at `<instance>/api/v4` and sends the `PRIVATE-TOKEN` header. The
-integration exports nothing.
+The connection points at `<instance>/api/v4` and sends the `PRIVATE-TOKEN` header. Exports:
+`instance`, `projects`, `login`, and `database` (`name`, `folder`, `schema`) for features that read
+the tables with `IngestDatabase.reading`.
 
 ## Build & test
 
