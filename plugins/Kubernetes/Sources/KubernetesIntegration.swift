@@ -17,8 +17,8 @@ final class KubernetesIntegration: Integration {
     let systemImage = "helm"
     let optional = ["gcp"]
     let metadata = ExtensionMetadata(
-        version: "1.13.0", author: .dash, summary: "Your kubeconfig's clusters, read in-process: read-only API access for Dashii and features.",
-        category: .cloud, tags: ["kubernetes", "k8s", "kubeconfig", "gke"], minimumDashKit: "2.4.0")
+        version: "1.14.0", author: .dash, summary: "Your kubeconfig's clusters, read in-process: read-only API access for Dashii and features.",
+        category: .cloud, tags: ["kubernetes", "k8s", "kubeconfig", "gke"], minimumDashKit: "2.5.0")
 
     static let googleProbe = URL(string: "https://www.googleapis.com")!
 
