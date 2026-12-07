@@ -150,7 +150,7 @@ struct GitLabIntegrationTests {
     // MARK: Merge requests (gitlab.merge_requests)
 
     static let mergeRequest = """
-        [{"references":{"full":"acme/api!12"},"title":"Fix login","author":{"username":"jdoe"},"draft":false,
+        [{"references":{"full":"acme/api!12"},"iid":12,"title":"Fix login","author":{"username":"jdoe"},"draft":false,
           "updated_at":"2026-11-01T10:00:00Z","web_url":"https://gitlab.com/acme/api/-/merge_requests/12","head_pipeline":{"status":"success"},"extra":1}]
         """
 
@@ -162,7 +162,7 @@ struct GitLabIntegrationTests {
         let gitlab = make(projects: "acme/api\nacme/web")
         let result = try await gitlab.mergeRequests(project: nil, scope: nil)
         #expect(result == [[
-            "project": "acme/api!12", "title": "Fix login", "author": "jdoe", "draft": false,
+            "project": "acme/api!12", "iid": 12, "title": "Fix login", "author": "jdoe", "draft": false,
             "updated_at": "2026-11-01T10:00:00Z", "url": "https://gitlab.com/acme/api/-/merge_requests/12", "pipeline": "success",
         ]])
         #expect(StubURLProtocol.requests.map { $0.url?.query() } == ["state=opened&per_page=50", "state=opened&per_page=50"])

@@ -28,6 +28,10 @@ final class GitLabIntegration: Integration {
     /// The host from `start(host:)`, for the "Features using this integration" section.
     @ObservationIgnored private(set) weak var host: (any ExtensionContext)?
     @ObservationIgnored var now: @MainActor () -> Date = { .now }
+    /// Where `gitlab.store` (the merge request table) lives; nil keeps it in memory (tests).
+    @ObservationIgnored let databaseFolder: URL?
+    /// The tables, once started.
+    @ObservationIgnored var database: IngestDatabase?
 
     var instanceURL: String { didSet { defaults.set(instanceURL, forKey: Self.urlKey) } }
     /// Watched projects, "group/subgroup/project", one per line.
@@ -39,12 +43,13 @@ final class GitLabIntegration: Integration {
     let schedule: IngestSchedule
 
     /// `token` and `session` exist for tests; the app uses the Keychain and the shared session.
-    init(defaults: UserDefaults = DashStorage.defaults, token: (@MainActor () -> String?)? = nil, session: URLSession? = nil) {
+    init(defaults: UserDefaults = DashStorage.defaults, token: (@MainActor () -> String?)? = nil, session: URLSession? = nil, databaseFolder: URL? = nil) {
         let store = SecretStore(extensionID: "gitlab", legacy: ["token": "gitlab"])
         let readToken = token ?? { store.read("token") }
         self.defaults = defaults
         self.readToken = readToken
         self.session = session
+        self.databaseFolder = databaseFolder
         instanceURL = defaults.string(forKey: Self.urlKey) ?? Self.defaultInstance
         projectsText = defaults.string(forKey: Self.projectsKey) ?? ""
         hasToken = !(readToken() ?? "").isEmpty
@@ -61,7 +66,8 @@ final class GitLabIntegration: Integration {
 
     /// What features may read: the instance, the watched projects and who is signed in.
     var exports: JSONValue {
-        ["instance": .string(instanceURL), "projects": .array(projects.map { .string($0) }), "login": .string(username)]
+        let exports: JSONValue = ["instance": .string(instanceURL), "projects": .array(projects.map { .string($0) }), "login": .string(username)]
+        return databaseExport.map { exports.merging(["database": $0]) } ?? exports
     }
 
     var projects: [String] {
@@ -83,6 +89,7 @@ final class GitLabIntegration: Integration {
 
     func start(host: any ExtensionContext) {
         self.host = host
+        openDatabase()
         publishProjects()
         schedule.start(host: host)
         Task { await verify() }

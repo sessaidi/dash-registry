@@ -2,6 +2,7 @@ import DashKit
 import DashKitTesting
 import Foundation
 import Ingestor
+import SwiftData
 import Testing
 
 /// Fetch, then read: each fetcher calls GitLab and stores a sanitized answer with a receipt; each
@@ -60,6 +61,18 @@ extension GitLabIntegrationTests {
             #expect(answer["items"]?[0]?["title"] == "Fix login" && answer["items"]?[0]?["pipeline"] == "success")
             #expect(answer["stale"] == false && answer["synced_at"]?.string != nil)
             #expect(try await dash.fetch("gitlab.merge_requests")["unchanged"] == 1)
+        }
+
+        @Test func mergeRequestsFillGitLabsTable() async throws {
+            let (gitlab, dash) = try await hosted(["/api/v4/projects/acme%2Fapi/merge_requests": .json(GitLabIntegrationTests.mergeRequest)])
+            _ = try await dash.fetch("gitlab.merge_requests")
+            let rows = try #require(try gitlab.database?.context.fetch(FetchDescriptor<GitLabMergeRequest>()))
+            #expect(rows.count == 1 && rows[0].project == "acme/api" && rows[0].iid == 12 && rows[0].pipeline == "success" && rows[0].updated != nil)
+            let dataset = try #require(gitlab.datasets.first { $0.name == "gitlab_merge_requests" })
+            let listed = try await dataset.rows(nil)
+            #expect(listed.count == 1 && listed[0]["title"] == "Fix login" && listed[0]["stale"] == false)
+            // No file while tests keep the tables in memory: nothing to export.
+            #expect(gitlab.exports["database"] == nil)
         }
 
         @Test func apiAnswersAreFetchedThenRead() async throws {

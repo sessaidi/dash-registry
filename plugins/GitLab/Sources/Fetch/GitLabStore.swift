@@ -45,6 +45,8 @@ extension GitLabIntegration {
             if let path = input["path"]?.string { _ = try Self.validatedPath(path) }
         }
         do { ingestor.client = try ingestClient } catch { ingestor.notConnected = error.localizedDescription }
+        ingestor.database = database
+        ingestor.tables = ingestTables
         return ingestor
     }
 
@@ -80,7 +82,7 @@ extension GitLabIntegration {
 
     /// What Dash keeps of a merge request.
     nonisolated static var mergeRequestMapper: IngestMapper {
-        IngestMapper(["project": "references.full", "title": "title", "author": "author.username", "draft": "draft",
+        IngestMapper(["project": "references.full", "iid": "iid", "title": "title", "author": "author.username", "draft": "draft",
                       "updated_at": "updated_at", "url": "web_url", "pipeline": "head_pipeline.status"])
     }
 
