@@ -23,7 +23,9 @@ Prerequisites:
   `ANTHROPIC_API_KEY` is removed from the agent's environment.
 - `git`, and a local clone of each repository you want agents to work in, with an `origin`
   remote. Create PR reads the GitHub `owner/name` from `origin`.
-- The Atlassian integration, connected. To open PRs, also the GitHub integration.
+- The Atlassian integration, connected. To open PRs, also the GitHub integration (1.14 or later):
+  Create PR pushes the branch, then opens the draft PR as GitHub's `github.pull.create` action,
+  listed in Settings › Automation › Actions with Undo (it closes the PR).
 
 Settings › Agents:
 
