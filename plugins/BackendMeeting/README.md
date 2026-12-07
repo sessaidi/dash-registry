@@ -16,7 +16,9 @@ progress over a cycle, grouped into a few themes.
   turn that off in the widget to always cover the last N weeks.
 - **Data, read only:** your PRs updated in the range (GitHub search, all your organisations and
   personal repositories), your Jira issues updated in the range, and Dash's notable activity.
-  PRs closed without merge are left out. Nothing is written to GitHub or Jira.
+  PRs closed without merge are left out. Nothing is written to GitHub or Jira, and the feature
+  calls neither: it runs GitHub's fetchers (`github.search`, `github.api` for your organisations,
+  `github.whoami`; GitHub 1.15 or later) and Atlassian's `jira.search`, then reads what they stored.
 - **Report:** themed bullets, then *In chantier* (open PRs, tickets in progress), then a bare
   *Debug & Fix* when at least two small fixes shipped. No ticket ids, links or dates.
 - **Kept:** every report in Dash's database (past reports in the widget's history menu), and as
