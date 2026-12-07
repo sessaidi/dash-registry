@@ -36,8 +36,8 @@ targets:
       properties:
         CFBundleExecutable: "$(EXECUTABLE_NAME)"
         DashPluginID: github
-        DashPluginVersion: "1.13.0"
-        DashKitMinimumVersion: "2.4.0"
+        DashPluginVersion: "1.14.0"
+        DashKitMinimumVersion: "2.5.0"
     settings:
       base:
         WRAPPER_EXTENSION: dashplugin
