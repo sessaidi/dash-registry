@@ -1,5 +1,6 @@
 import DashKit
 import Foundation
+import Ingestor
 
 /// Something Dash can fetch from the current Kubernetes context and read back: the fetcher
 /// `k8s.<what>` calls the cluster and stores the answer; the reader (same input, the old live
@@ -37,10 +38,9 @@ extension KubernetesIntegration {
                                             "fieldSelector": JSONSchema.string("Field selector, e.g. status.phase!=Running or spec.nodeName=node-1.")],
                                queryShaped: true, freshFor: minute, reader: "k8s_list_pods") { k8s, input in
                 let all = Self.isAll(text(input, "namespace"))
-                let list = try await k8s.requireConnection().get(
+                let list = try await k8s.ingestClient.json(
                     PodSummary.path(namespace: all ? nil : text(input, "namespace"), labelSelector: input["labelSelector"]?.string,
-                                    fieldSelector: input["fieldSelector"]?.string, limit: 500),
-                    service: "Kubernetes")
+                                    fieldSelector: input["fieldSelector"]?.string, limit: 500))
                 let pods = PodSummary.list(list)
                 var result: [String: JSONValue] = [
                     "context": k8s.activeContext.map(JSONValue.string) ?? .null, "namespace": .string(all ? "all" : text(input, "namespace")),
@@ -51,7 +51,7 @@ extension KubernetesIntegration {
             },
             KubernetesResource(what: "namespaces", summary: "Namespaces on the current context with their status and labels.",
                                properties: [:], freshFor: .seconds(3600)) { k8s, _ in
-                let list = try await k8s.requireConnection().get("/api/v1/namespaces", service: "Kubernetes")
+                let list = try await k8s.ingestClient.json("/api/v1/namespaces")
                 return .array((list["items"]?.array ?? []).map { ["name": $0["metadata"]?["name"] ?? .null, "status": $0["status"]?["phase"] ?? .null,
                                                                   "labels": $0["metadata"]?["labels"] ?? .null] })
             },
@@ -64,7 +64,7 @@ extension KubernetesIntegration {
                 if let label = input["labelSelector"]?.string { query.append("labelSelector=\(label.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? label)") }
                 if let field = input["fieldSelector"]?.string { query.append("fieldSelector=\(field.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? field)") }
                 let path = try k8s.collectionPath(kind, namespace: text(input, "namespace")) + "?" + query.joined(separator: "&")
-                let list = try await k8s.requireConnection().get(path, service: "Kubernetes")
+                let list = try await k8s.ingestClient.json(path)
                 return .array((list["items"]?.array ?? []).map { Self.summary($0, kind: kind) })
             },
             KubernetesResource(what: "describe", summary: "One object in full (kubectl describe): its spec and status, plus the events about it. Secret values are removed.",
@@ -72,8 +72,8 @@ extension KubernetesIntegration {
                                required: ["kind", "name"]) { k8s, input in
                 let resolved = try Self.resolveKind(text(input, "kind"))
                 let name = text(input, "name"), space = text(input, "namespace")
-                let connection = try k8s.requireConnection()
-                var object = try await connection.get(try k8s.collectionPath(resolved.name, namespace: space) + "/\(name)", service: "Kubernetes")
+                let client = try k8s.ingestClient
+                var object = try await client.json(try k8s.collectionPath(resolved.name, namespace: space) + "/\(name)")
                 if resolved.name == "secrets", case .object(var fields) = object {
                     fields["data"] = .object((fields["data"]?.object ?? [:]).mapValues { _ in "<redacted>" })
                     fields["stringData"] = nil
@@ -87,7 +87,7 @@ extension KubernetesIntegration {
                 var events: JSONValue = []
                 if resolved.namespaced {
                     let selector = "involvedObject.name=\(name)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-                    let list = try? await connection.get("/api/v1/namespaces/\(space)/events?fieldSelector=\(selector)", service: "Kubernetes")
+                    let list = try? await client.json("/api/v1/namespaces/\(space)/events?fieldSelector=\(selector)")
                     events = .array((list?["items"]?.array ?? []).map { Self.summary($0, kind: "events") })
                 }
                 return ["object": object, "events": events]
@@ -102,13 +102,13 @@ extension KubernetesIntegration {
                 if input["previous"]?.bool == true { query.append("previous=true") }
                 if let since = input["sinceSeconds"]?.int { query.append("sinceSeconds=\(max(since, 1))") }
                 return try await Self.get("/api/v1/namespaces/\(text(input, "namespace"))/pods/\(text(input, "pod"))/log?" + query.joined(separator: "&"),
-                                          connection: try k8s.requireConnection())
+                                          client: try k8s.ingestClient)
             },
             KubernetesResource(what: "events", summary: "Events in a namespace, newest first (kubectl get events): warnings only by default, or about one object (Kind/name).",
                                properties: ["namespace": namespace, "object": JSONSchema.string("Kind/name, e.g. Pod/web-1."),
                                             "warningsOnly": JSONSchema.boolean("Only Warning events (default true).")],
                                queryShaped: true, freshFor: .seconds(120)) { k8s, input in
-                let list = try await k8s.requireConnection().get(try k8s.collectionPath("events", namespace: text(input, "namespace")), service: "Kubernetes")
+                let list = try await k8s.ingestClient.json(try k8s.collectionPath("events", namespace: text(input, "namespace")))
                 let warningsOnly = input["warningsOnly"]?.bool ?? true, object = input["object"]?.string
                 let rows = (list["items"]?.array ?? []).map { Self.summary($0, kind: "events") }.filter { row in
                     (!warningsOnly || row["type"]?.string == "Warning") && (object == nil || row["object"]?.string == object)
@@ -119,7 +119,7 @@ extension KubernetesIntegration {
                                properties: ["namespace": namespace], queryShaped: true, freshFor: minute) { k8s, input in
                 let space = text(input, "namespace")
                 let path = Self.isAll(space) ? "/apis/metrics.k8s.io/v1beta1/pods" : "/apis/metrics.k8s.io/v1beta1/namespaces/\(space)/pods"
-                let list = try await k8s.requireConnection().get(path, service: "Kubernetes")
+                let list = try await k8s.ingestClient.json(path)
                 return .array((list["items"]?.array ?? []).map { pod in
                     ["pod": pod["metadata"]?["name"] ?? .null, "namespace": pod["metadata"]?["namespace"] ?? .null,
                      "containers": .array((pod["containers"]?.array ?? []).map { ["name": $0["name"] ?? .null, "cpu": $0["usage"]?["cpu"] ?? .null, "memory": $0["usage"]?["memory"] ?? .null] })]
@@ -127,7 +127,7 @@ extension KubernetesIntegration {
             },
             KubernetesResource(what: "rollout_status", summary: "Whether a deployment's rollout finished (kubectl rollout status): updated, ready and available replicas, and its conditions.",
                                properties: ["name": JSONSchema.string("Deployment name."), "namespace": namespace], required: ["name"], freshFor: minute) { k8s, input in
-                let deployment = try await k8s.requireConnection().get("/apis/apps/v1/namespaces/\(text(input, "namespace"))/deployments/\(text(input, "name"))", service: "Kubernetes")
+                let deployment = try await k8s.ingestClient.json("/apis/apps/v1/namespaces/\(text(input, "namespace"))/deployments/\(text(input, "name"))")
                 let spec = deployment["spec"]
                 let status = deployment["status"]
                 let desired = spec?["replicas"]?.int ?? 1
@@ -139,7 +139,7 @@ extension KubernetesIntegration {
             KubernetesResource(what: "api", summary: "Any Kubernetes API path on the current context (GET only) when no other fetcher fits, e.g. /api/v1/nodes or /apis/apps/v1/namespaces/prod/deployments/web. Watches, exec, attach, port-forward and proxy are refused; the answer is stored cut to 200 KB.",
                                properties: ["path": JSONSchema.string("API path starting with /, with an optional query string.")], required: ["path"],
                                queryShaped: true, reader: "k8s_api_read") { k8s, input in
-                try await Self.get(text(input, "path"), connection: try k8s.requireConnection())
+                try await Self.get(text(input, "path"), client: try k8s.ingestClient)
             },
         ]
     }

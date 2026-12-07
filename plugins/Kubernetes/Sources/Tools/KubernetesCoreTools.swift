@@ -1,5 +1,6 @@
 import DashKit
 import Foundation
+import Ingestor
 
 /// Dashii and agents get the readers: they answer from what the fetchers stored in Dash. Nothing
 /// they get calls the cluster; `data_fetch k8s.<what>` does. Besides the readers: the kubeconfig's
@@ -43,8 +44,12 @@ extension KubernetesIntegration {
 
     /// GETs a path and returns JSON, or text cut at `maxCharacters`.
     static func get(_ path: String, connection: IntegrationConnection) async throws -> JSONValue {
-        guard let url = connection.url(path) else { throw ToolError("Bad path \(path)") }
-        let (data, _) = try await connection.send(URLRequest(url: url), service: "Kubernetes")
+        try await get(path, client: IngestClient(connection: connection, service: "Kubernetes", scope: "k8s:"))
+    }
+
+    /// The same through a client (retries, rate-limit pause).
+    static func get(_ path: String, client: IngestClient) async throws -> JSONValue {
+        let data = try await client.data(path)
         let text = String(decoding: data, as: UTF8.self)
         if text.count > maxCharacters { return .string(String(text.prefix(maxCharacters)) + "\n[truncated]") }
         return (try? JSONValue.parse(data)) ?? .string(text)

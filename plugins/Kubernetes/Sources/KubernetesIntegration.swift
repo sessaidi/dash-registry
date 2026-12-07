@@ -223,11 +223,11 @@ final class KubernetesIntegration: Integration {
 
     /// GET /version: proves the server, trust and credentials work.
     func verify() async {
-        guard let connection else { return }
+        guard connection != nil else { return }
         isChecking = true
         defer { isChecking = false }
         do {
-            let version = try await connection.get("/version", service: "Kubernetes")
+            let version = try await ingestClient.json("/version")
             serverVersion = version["gitVersion"]?.string
             lastError = nil
             credentialsRejected = false

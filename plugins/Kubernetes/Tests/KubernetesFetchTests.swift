@@ -233,7 +233,7 @@ struct KubernetesFetchTests {
         #expect(await NetworkSentinel.requests(running: forDashii, values: values) == [])
         // The fetchers do reach the cluster (through the integration's own TLS session): the sentinel sees them.
         let fetched = await NetworkSentinel.requests(running: [DashiiTool(name: "probe", description: "") { [k8s] _ in
-            try await k8s.fetch(try #require(k8s.resources.first { $0.what == "namespaces" }), [:])
+            try await k8s.ingestor.fetch(try #require(k8s.ingestResources.first { $0.kind == "k8s.namespaces" }), [:]).json
         }])
         #expect(fetched == ["probe: GET \(stub)/api/v1/namespaces"])
     }
