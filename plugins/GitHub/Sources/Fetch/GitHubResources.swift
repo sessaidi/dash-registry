@@ -158,13 +158,17 @@ extension GitHubIntegration {
                                "prerelease": .path("prerelease", or: false), "notes": .prefix("body", 2000),
                            ])))),
             GitHubResource(what: "search", summary: "Search GitHub: code (e.g. \"retryPolicy repo:org/name\"), issues and pull requests (e.g. \"is:pr is:open review-requested:@me\"), or repositories.",
-                           properties: ["kind": JSONSchema.string("What to search.", enum: ["code", "issues", "repositories"]), "query": JSONSchema.string("GitHub search syntax.")],
+                           properties: ["kind": JSONSchema.string("What to search.", enum: ["code", "issues", "repositories"]), "query": JSONSchema.string("GitHub search syntax."),
+                                        "limit": JSONSchema.integer("How many results (default 30, at most 300).")],
                            required: ["kind", "query"], queryShaped: true, source: .load { github, input in
                                let kind = input["kind"]?.string ?? "issues"
                                guard let mapper = Self.searchMappers[kind] else { throw ToolError("kind must be code, issues or repositories") }
-                               let route = IngestRoute("/search/\(kind)", query: ["q": .input("query", default: ""), "per_page": "30"],
-                                                       map: IngestMapper(["total": "total_count", "items": .list("items", mapper)]))
-                               return try await github.ingestClient.fetch(route, input: input)
+                               let limit = min(max(input["limit"]?.int ?? 30, 1), 300)
+                               let route = IngestRoute("/search/\(kind)", query: ["q": .input("query", default: ""), "per_page": .value(String(min(limit, 100)))],
+                                                       items: "items", paging: .linkHeader, maxPages: 3, maxItems: .value(String(limit)), map: mapper)
+                               let items = try await github.ingestClient.fetch(route, input: input).array ?? []
+                               let found = Array(items.prefix(limit))
+                               return ["count": .number(Double(found.count)), "items": .array(found)]
                            }),
             GitHubResource(what: "notifications", summary: "The user's unread GitHub notifications: review requests, mentions, CI (nothing is marked read).",
                            properties: [:], required: [], source: .route(IngestRoute("/notifications", query: ["per_page": "50"], map: IngestMapper([
@@ -229,7 +233,9 @@ extension GitHubIntegration {
     nonisolated static var searchMappers: [String: IngestMapper] {
         ["code": IngestMapper(["repo": "repository.full_name", "path": "path", "url": "html_url"]),
          "repositories": IngestMapper(["repo": "full_name", "description": "description", "pushed": "pushed_at"]),
-         "issues": IngestMapper(["title": "title", "number": "number", "state": "state", "pr": .exists("pull_request"), "author": "user.login", "url": "html_url"])]
+         "issues": IngestMapper(["title": "title", "number": "number", "state": "state", "pr": .exists("pull_request"), "author": "user.login", "url": "html_url",
+                                 "repo": .compute { item in item["repository_url"]?.string.map { .string($0.split(separator: "/").suffix(2).joined(separator: "/")) } },
+                                 "updated": "updated_at", "merged": "pull_request.merged_at", "draft": .path("draft", or: false)])]
     }
 }
 

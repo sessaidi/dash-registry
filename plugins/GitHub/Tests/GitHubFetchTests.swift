@@ -79,7 +79,7 @@ struct GitHubFetchTests {
              path: repo + "/releases") { $0["items"]?[0]?["tag"] == "v1.2.0" },
         Case(fetcher: "github.search", input: ["kind": "issues", "query": "is:pr is:open"],
              routes: ["/search/issues": #"{"total_count":1,"items":[{"title":"Retries","number":7,"state":"open","pull_request":{},"user":{"login":"ada"}}]}"#],
-             path: "/search/issues") { $0["total"] == 1 && $0["items"]?[0]?["pr"] == true },
+             path: "/search/issues") { $0["count"] == 1 && $0["items"]?[0]?["pr"] == true },
         Case(fetcher: "github.notifications", input: [:],
              routes: ["/notifications": #"[{"repository":{"full_name":"acme/billing-api"},"reason":"review_requested","subject":{"title":"Retries","type":"PullRequest"}}]"#],
              path: "/notifications") { $0["items"]?[0]?["reason"] == "review_requested" },
@@ -221,6 +221,24 @@ struct GitHubFetchTests {
         #expect(try await dash.fetch("github.range", range)["unchanged"] == 1)
         let commits = try #require(try await dash.runTool("github_range", range))
         #expect(commits["items"] == [["sha": "c1", "author": "Ann", "date": "2026-10-02T00:00:00Z", "subject": "Fix"]])
+    }
+
+    @Test func searchesPageUpToTheirLimitAndKeepWhatReportsNeed() async throws {
+        let next = "https://\(stub)/search/issues?page=2"
+        StubHTTP.serve(stub) { request in
+            let page = request.url?.query()?.contains("page=2") == true ? 2 : 1
+            let items = (1...100).map { i in
+                #"{"number":\#(page * 1000 + i),"title":"Fix","state":"closed","draft":false,"updated_at":"2026-12-01T10:00:00Z","#
+                    + #""repository_url":"https://api.github.com/repos/acme/billing-api","pull_request":{"merged_at":"2026-12-01T09:00:00Z"},"user":{"login":"ada"}}"#
+            }
+            return (200, Data(#"{"total_count":250,"items":[\#(items.joined(separator: ","))]}"#.utf8), ["Content-Type": "application/json", "Link": "<\(next)>; rel=\"next\""])
+        }
+        _ = try await dash.fetch("github.search", ["kind": "issues", "query": "author:ada is:pr", "limit": 150])
+        #expect(StubHTTP.requests(stub).filter { $0.url?.path() == "/search/issues" }.count == 2)
+        let found = try #require(try await dash.runTool("github_search", ["kind": "issues", "query": "author:ada is:pr", "limit": 150]))
+        #expect(found["count"] == 150 && found["items"]?.array?.count == 150)
+        let first = try #require(found["items"]?[0])
+        #expect(first["repo"] == "acme/billing-api" && first["merged"] == "2026-12-01T09:00:00Z" && first["updated"] == "2026-12-01T10:00:00Z" && first["draft"] == false)
     }
 
     @Test func pullListsPageAndFilterByHeadBranch() async throws {
