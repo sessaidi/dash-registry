@@ -32,7 +32,7 @@ struct PRConversationView: View {
                     ForEach(conversation.comments) { CommentRow(author: $0.author, text: $0.body, date: $0.createdAt, host: host) }
                     Composer(placeholder: "Comment on the pull request…", purpose: "a comment on the pull request's conversation",
                              pr: pr, feature: feature, actions: [.init(title: "Comment", event: nil)]) { text, _ in
-                        try await feature.client.comment(pr.repo, pr.number, body: text)
+                        try await feature.perform("github.pull.comment", ["repo": .string(pr.repo), "number": .number(Double(pr.number)), "body": .string(text)])
                         await load()
                     }
                 }
@@ -41,7 +41,8 @@ struct PRConversationView: View {
                              pr: pr, feature: feature, initial: notes,
                              actions: [.init(title: "Approve", event: "APPROVE"), .init(title: "Request Changes", event: "REQUEST_CHANGES"),
                                        .init(title: "Comment", event: "COMMENT")]) { text, event in
-                        try await feature.client.submitReview(pr.repo, pr.number, event: event ?? "COMMENT", body: text)
+                        try await feature.perform("github.review.submit", ["repo": .string(pr.repo), "number": .number(Double(pr.number)),
+                                                                           "event": .string(event ?? "COMMENT"), "body": .string(text)])
                         await load()
                     }
                     Text("Started from your review notes (Review with Dashii) when you have some.").font(.caption).foregroundStyle(.secondary)
@@ -82,7 +83,11 @@ private struct ThreadCard: View {
                 Button(thread.isResolved ? "Unresolve" : "Resolve", systemImage: thread.isResolved ? "arrow.uturn.backward" : "checkmark.circle") {
                     busy = true
                     Task {
-                        do { try await feature.client.setResolved(threadID: thread.id, !thread.isResolved); await reload() } catch { self.error = error.localizedDescription }
+                        do {
+                            try await feature.perform("github.thread.resolve", ["thread_id": .string(thread.id), "resolved": .bool(!thread.isResolved),
+                                                                                "repo": .string(pr.repo), "number": .number(Double(pr.number))])
+                            await reload()
+                        } catch { self.error = error.localizedDescription }
                         busy = false
                     }
                 }
@@ -95,7 +100,8 @@ private struct ThreadCard: View {
                 Composer(placeholder: "Reply…", purpose: "a reply in a review thread on \(thread.path)",
                          context: thread.comments.map { "\($0.author): \($0.body)" }.joined(separator: "\n\n"),
                          pr: pr, feature: feature, actions: [.init(title: "Reply", event: nil)]) { text, _ in
-                    try await feature.client.reply(pr.repo, pr.number, to: first.id, body: text)
+                    try await feature.perform("github.review.reply", ["repo": .string(pr.repo), "number": .number(Double(pr.number)),
+                                                                      "comment_id": .number(Double(first.id)), "body": .string(text)])
                     await reload()
                 }
             }

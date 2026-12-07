@@ -76,7 +76,7 @@ struct PRConversation: Equatable, Sendable {
     static func date(_ text: String) -> Date? { ISO8601DateFormatter().date(from: text) }
 }
 
-/// The user's answers on GitHub, sent only from the PR sheet's buttons (see `PRConversation`).
+/// The conversation the PR sheet shows (a GraphQL query: it only reads).
 extension GitHubClient {
     func graphQL(_ query: String, variables: JSONValue) async throws -> JSONValue {
         let answer = try await send("/graphql", method: "POST", body: ["query": .string(query), "variables": variables])
@@ -89,27 +89,5 @@ extension GitHubClient {
         guard parts.count == 2 else { throw ToolError("Bad repository \(repo)") }
         return PRConversation(data: try await graphQL(PRConversation.query,
                                                       variables: ["owner": .string(parts[0]), "name": .string(parts[1]), "number": .number(Double(number))]))
-    }
-
-    /// Answers a review thread (a reply to its first comment).
-    func reply(_ repo: String, _ number: Int, to commentID: Int, body: String) async throws {
-        _ = try await send("/repos/\(repo)/pulls/\(number)/comments/\(commentID)/replies", method: "POST", body: ["body": .string(body)])
-    }
-
-    /// A comment on the pull request's conversation.
-    func comment(_ repo: String, _ number: Int, body: String) async throws {
-        _ = try await send("/repos/\(repo)/issues/\(number)/comments", method: "POST", body: ["body": .string(body)])
-    }
-
-    /// APPROVE, REQUEST_CHANGES or COMMENT, with the review's text.
-    func submitReview(_ repo: String, _ number: Int, event: String, body: String) async throws {
-        _ = try await send("/repos/\(repo)/pulls/\(number)/reviews", method: "POST", body: ["event": .string(event), "body": .string(body)])
-    }
-
-    func setResolved(threadID: String, _ resolved: Bool) async throws {
-        let mutation = resolved
-            ? "mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }"
-            : "mutation($id: ID!) { unresolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }"
-        _ = try await graphQL(mutation, variables: ["id": .string(threadID)])
     }
 }

@@ -108,13 +108,24 @@ final class PullRequestsFeature: DashExtension {
     var viewer: String { github?.exports["login"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? fetchedViewer }
     @ObservationIgnored private var fetchedViewer = ""
 
-    /// For what the user sends GitHub (merge, comments, a new PR); reads go through GitHub's fetchers.
+    /// For the review conversation the PR sheet shows; other reads go through GitHub's fetchers.
     var client: GitHubClient {
         get throws {
             guard let github else { throw ToolError("The GitHub integration is not installed.") }
             guard let connection = github.connection else { throw ToolError("Connect GitHub in Settings › Integrations.") }
             return GitHubClient(connection: connection)
         }
+    }
+
+    /// Runs one of GitHub's actions because the user clicked something here: Pull Requests never
+    /// writes to GitHub itself, the actions queue does (and keeps the record, retries and undo).
+    @discardableResult
+    func perform(_ action: String, _ input: JSONValue) async throws -> ActionRecord {
+        guard let host else { throw ToolError("Pull Requests isn't started.") }
+        guard host.executors.contains(where: { $0.id == action }) else {
+            throw ToolError("Update the GitHub plugin (1.14 or later): Pull Requests writes to GitHub through its actions.")
+        }
+        return try await host.perform(action, input, cause: "From Pull Requests")
     }
 
     func start(host: any ExtensionContext) {

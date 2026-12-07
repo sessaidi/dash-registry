@@ -118,11 +118,11 @@ extension PullRequestsFeature {
             ) { [weak self] input in
                 guard let self else { return nil }
                 let request = try input.toolInput(CreateInput.self)
-                let client = try client
                 var base = request.base ?? ""
                 if base.isEmpty { base = try await fromGitHub("repo", ["repo": .string(request.repo)])["default_branch"]?.string ?? "main" }
-                let pull = try await client.createPull(request.repo, title: request.title, head: request.head, base: base, body: request.body, draft: request.draft ?? true)
-                return ["url": pull["html_url"] ?? .null, "number": pull["number"] ?? .null]
+                let record = try await perform("github.pull.create", ["repo": .string(request.repo), "head": .string(request.head), "base": .string(base),
+                                                                      "title": .string(request.title), "body": .string(request.body), "draft": .bool(request.draft ?? true)])
+                return ["url": record.result?["url"] ?? .null, "number": record.result?["number"] ?? .null]
             },
         ]
     }

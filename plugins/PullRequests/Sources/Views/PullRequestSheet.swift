@@ -237,10 +237,10 @@ struct PullRequestSheet: View {
         }
     }
 
-    /// Merging is yours, so it goes to GitHub directly; then the list and the stored PR catch up.
+    /// Merging is yours, so it runs at once (GitHub's action); then the list and the stored PR catch up.
     private func merge(_ method: String) {
         run {
-            try await github?.client.merge(pr.repo, pr.number, method: method)
+            try await github?.perform("github.pull.merge", ["repo": .string(pr.repo), "number": .number(Double(pr.number)), "method": .string(method)])
             await github?.sync()
             await pull.refresh()
         }

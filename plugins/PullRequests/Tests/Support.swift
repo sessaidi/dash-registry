@@ -171,6 +171,20 @@ final class FakeGitHub: Integration {
 
     func fetched(_ fetcher: String) -> [JSONValue] { fetches.filter { $0.fetcher == fetcher }.map(\.input) }
 
+    /// The actions run, in order, and what each answers.
+    private(set) var actions: [(id: String, input: JSONValue)] = []
+    var actionResults: [String: JSONValue] = ["github.pull.create": ["number": 12, "url": "https://github.com/acme/api/pull/12"]]
+    static let actionIDs = ["github.pull.merge", "github.pull.create", "github.pull.comment", "github.review.submit", "github.review.reply", "github.thread.resolve"]
+
+    var executors: [ActionExecutor] {
+        Self.actionIDs.map { id in
+            ActionExecutor(id: id, title: id, summary: id) { [weak self] input in
+                self?.actions.append((id, input))
+                return self?.actionResults[id] ?? ["ok": true]
+            }
+        }
+    }
+
     private static func key(_ what: String, _ input: JSONValue) -> String {
         what + " " + input.merging(["repo": input["repo"]?.string.map { .string($0.lowercased()) } ?? .null]).queryKey
     }

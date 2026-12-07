@@ -153,16 +153,26 @@ struct ToolTests {
     @Test func createPRDefaultsToTheDefaultBranchAndDraft() async throws {
         let harness = Harness(autoReview: false)
         harness.answer("github.repo", ["name": "acme/api", "default_branch": "develop"])
-        harness.serve(["POST /repos/acme/api/pulls": .json(#"{"number":12,"html_url":"https://github.com/acme/api/pull/12"}"#, status: 201)])
         let tool = try harness.tool("github_create_pr")
         let created = try await tool.run(["repo": "acme/api", "head": "feature", "title": "T", "body": "B"])
         #expect(created == ["url": "https://github.com/acme/api/pull/12", "number": 12])
-        #expect(harness.requests.last?.bodyJSON == ["title": "T", "head": "feature", "base": "develop", "body": "B", "draft": true])
+        #expect(harness.github.actions.last?.id == "github.pull.create")
+        #expect(harness.github.actions.last?.input == ["repo": "acme/api", "head": "feature", "base": "develop", "title": "T", "body": "B", "draft": true])
 
         _ = try await tool.run(["repo": "acme/api", "head": "feature", "base": "release", "title": "T", "body": "B", "draft": false])
-        #expect(harness.requests.last?.bodyJSON?["base"] == "release" && harness.requests.last?.bodyJSON?["draft"] == false)
-        // The default branch is what GitHub fetched; only the PR itself was sent.
-        #expect(harness.github.fetched("github.repo").count == 1 && harness.requests.allSatisfy { $0.httpMethod == "POST" })
+        #expect(harness.github.actions.last?.input["base"] == "release" && harness.github.actions.last?.input["draft"] == false)
+        // The default branch is what GitHub fetched; the PR is GitHub's action: Pull Requests sent nothing itself.
+        #expect(harness.github.fetched("github.repo").count == 1 && harness.requests.isEmpty)
+    }
+
+    @Test func writesAreGitHubsActions() async throws {
+        let harness = Harness(autoReview: false)
+        let record = try await harness.feature.perform("github.pull.merge", ["repo": "acme/api", "number": 7, "method": "squash"])
+        #expect(record.status == .done && record.requester == .user && record.cause == "From Pull Requests")
+        #expect(harness.github.actions.map(\.id) == ["github.pull.merge"] && harness.requests.isEmpty)
+        await #expect(throws: ToolError("Update the GitHub plugin (1.14 or later): Pull Requests writes to GitHub through its actions.")) {
+            try await harness.feature.perform("github.pull.close", ["repo": "acme/api", "number": 7])
+        }
     }
 
     @Test func fetchingNeedsTheGitHubPlugin() async throws {
