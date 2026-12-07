@@ -114,19 +114,10 @@ final class AWSIntegration: Integration {
         checkedAt = now()
     }
 
-    /// Sends a request through the connection (signed for the URL's service and region).
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        guard let connection, let url = request.url, connection.allows(url) else { throw ToolError("Only https://*.amazonaws.com URLs can be signed.") }
-        return try await connection.send(request, service: "AWS")
-    }
-
     /// STS GetCallerIdentity -> the ARN of who Dash acts as.
     func callerIdentity() async throws -> String {
-        var request = URLRequest(url: URL(string: "https://sts.\(region).amazonaws.com/")!)
-        request.httpMethod = "POST"
-        request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data("Action=GetCallerIdentity&Version=2011-06-15".utf8)
-        let (data, _) = try await send(request)
+        let data = try await ingestClient.query("https://sts.\(region).amazonaws.com/", data: Data("Action=GetCallerIdentity&Version=2011-06-15".utf8),
+                                                headers: ["Content-Type": "application/x-www-form-urlencoded; charset=utf-8"])
         let xml = String(decoding: data, as: UTF8.self)
         return xml.firstMatch(of: /<Arn>([^<]+)<\/Arn>/).map { String($0.1) } ?? "unknown"
     }

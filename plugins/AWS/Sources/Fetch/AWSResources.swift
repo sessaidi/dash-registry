@@ -89,22 +89,24 @@ extension AWSIntegration {
         return request
     }
 
+    /// Through `ingestClient`: a GET as such, a POST as a query with its form or JSON body.
     func apiCall(_ input: JSONValue) async throws -> JSONValue {
-        let (data, _) = try await send(try Self.apiRequest(input))
+        let request = try Self.apiRequest(input)
+        guard let url = request.url?.absoluteString else { throw ToolError("Bad URL.") }
+        let client = try ingestClient
+        let data = request.httpMethod == "GET"
+            ? Data(try await client.text(url, headers: request.allHTTPHeaderFields ?? [:]).utf8)
+            : try await client.query(url, data: request.httpBody ?? Data(), headers: request.allHTTPHeaderFields ?? [:])
         let text = String(decoding: data, as: UTF8.self)
         return text.count > Self.maxToolCharacters
             ? .string(String(text.prefix(Self.maxToolCharacters)) + "\n[truncated]") : ((try? JSONValue.parse(data)) ?? .string(text))
     }
 
     /// A JSON-protocol call (`X-Amz-Target`) to a service in the integration's region.
+    /// Reads only (Describe/List/Filter actions), so it goes through `ingestClient` (retries, rate-limit pause).
     func jsonCall(_ service: String, target: String, _ body: JSONValue) async throws -> JSONValue {
-        var request = URLRequest(url: URL(string: "https://\(service).\(region).amazonaws.com/")!)
-        request.httpMethod = "POST"
-        request.setValue("application/x-amz-json-1.1", forHTTPHeaderField: "Content-Type")
-        request.setValue(target, forHTTPHeaderField: "X-Amz-Target")
-        request.httpBody = Data(body.jsonString().utf8)
-        let (data, _) = try await send(request)
-        return data.isEmpty ? .null : try JSONValue.parse(data)
+        try await ingestClient.query("https://\(service).\(region).amazonaws.com/", body: body,
+                                     headers: ["Content-Type": "application/x-amz-json-1.1", "X-Amz-Target": target])
     }
 
     /// A GET on a REST-JSON service in the integration's region, through `ingestClient`.
