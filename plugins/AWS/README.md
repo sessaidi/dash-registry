@@ -47,8 +47,8 @@ Settings › AWS:
 
 Dashii and agents never call AWS. They read what Dash has stored. When it's missing or stale,
 they ask the integration to fetch it with `data_fetch`, then read it again. Each fetcher calls AWS
-in the profile's region (REST reads get up to three tries on a dropped connection, a timeout or a
-server error, and a pause for a minute after a 429) and stores a sanitized answer (at most 200 KB) in Dash's database, per
+in the profile's region (REST GETs, JSON-protocol and Query-API reads alike: up to three tries on
+a dropped connection, a timeout or a server error, and a pause for a minute after a 429) and stores a sanitized answer (at most 200 KB) in Dash's database, per
 profile and region, then returns a receipt: `{stored, unchanged, keys, synced_at, read_with}`. Each
 reader returns the stored answer with `synced_at`, `stale` and `refresh` (the `data_fetch` call
 that refreshes it). If nothing is stored yet, it returns `{"fetched": false, "hint", "refresh"}`.
