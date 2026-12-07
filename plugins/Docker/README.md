@@ -88,7 +88,11 @@ Container ids and image references are checked before anything is stored or sent
 
 These change the engine, so only you run them: Dash asks first, and Dashii and agents never get
 them (`writesRemotely`). The DashQL verbs `container start`, `container stop` and
-`container restart` map to `docker_container_action`.
+`container restart` map to `docker_container_action`. Each runs as one of Docker's actions in
+Dash's actions queue (DashKit 2.5), so it's listed in Settings › Automation › Actions, with Undo
+for start and stop, pause and unpause: `docker.container.start`, `.stop`, `.restart`, `.pause`,
+`.unpause`, `.kill`, `.remove`, `.exec`, `docker.image.pull` and `docker.system.prune`. Dashii,
+agents and Flows can only propose them; a proposal waits for your approval there.
 
 | Tool | What it does |
 |---|---|
@@ -98,6 +102,20 @@ them (`writesRemotely`). The DashQL verbs `container start`, `container stop` an
 | `docker_exec` | Runs a command in a running container (no TTY, 60 s). |
 | `docker_image_pull` | Pulls an image (up to 10 minutes). |
 | `docker_prune` | Removes stopped containers, dangling images, unused networks or build cache; never volumes. |
+
+## Tables
+
+Docker keeps typed tables of what its fetchers stored, in its own file
+(`~/Library/Application Support/Dash/Ingest/docker.store`), per socket. They mirror the stored
+answers and are rebuilt from them when the file is made again.
+
+| Table | Filled by | One row per |
+|---|---|---|
+| `DockerContainerRow` | `docker.containers` | Container: name, image, state, status |
+| `DockerImageRow` | `docker.images` | Image: tags, dangling, size, creation time |
+
+DashQL reads the images as `docker_images` (with `synced_at` and `stale`); `containers` stays the
+Containers feature's live list.
 
 ## Events
 
