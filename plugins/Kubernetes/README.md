@@ -76,11 +76,34 @@ stored with the answer). Answers to queries are kept for a day.
 | `k8s.rollout_status` | `k8s_rollout_status` | Whether a deployment's rollout finished | 1 min |
 | `k8s.api` | `k8s_api_read` | Any API path, GET only: refuses `exec`, `attach`, `portforward`, `proxy`, and `watch`/`follow` queries; text cut at 100,000 characters | 5 min |
 
-`k8s_contexts` reads the kubeconfig (no request). DashQL datasets: `k8s_events` and `k8s_objects`,
-the fetched rows with `context`, `synced_at` and `stale`; `pods` is the Pods feature's.
+`k8s_contexts` reads the kubeconfig (no request). DashQL datasets: `k8s_pods` and `k8s_namespaces`
+(from the tables below), `k8s_events` and `k8s_objects` (every stored answer), each row with
+`context`, `synced_at` and `stale`; `pods` is the Pods feature's.
 
-`k8s_rollout_restart` and `k8s_scale` change a cluster: the user approves each call, and Dashii
-and agents never get them.
+## Tables
+
+Kubernetes keeps typed tables of what its fetchers stored, in its own file
+(`~/Library/Application Support/Dash/Ingest/kubernetes.store`), per context. They mirror the
+stored answers and are rebuilt from them when the file is made again.
+
+| Table | Filled by | One row per |
+|---|---|---|
+| `KubernetesPodRow` | `k8s.pods` | Pod: namespace, phase, kubectl status, ready, restarts, node |
+| `KubernetesEventRow` | `k8s.events` | Event: namespace, object, type, reason, message, count, last seen |
+| `KubernetesNamespaceRow` | `k8s.namespaces` | Namespace and its status |
+
+## Actions
+
+What changes a cluster is one of its actions, run by Dash's actions queue (DashKit 2.5) and listed
+in Settings › Automation › Actions. `k8s_rollout_restart` and `k8s_scale` (you approve each call;
+Dashii and agents never get them) and the pod sheet's **Delete** `perform` them; Dashii, agents
+and Flows can only propose them, and a proposal waits for your approval.
+
+| Action | What it does | Undo |
+|---|---|---|
+| `kubernetes.deployment.restart` | Restarts a deployment's pods (kubectl rollout restart) | None |
+| `kubernetes.deployment.scale` | Sets a deployment's replicas, 0 to 50 | The previous count |
+| `kubernetes.pod.delete` | Deletes a pod, on the current context or another | None |
 
 ## Events
 
