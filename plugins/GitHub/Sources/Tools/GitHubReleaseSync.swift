@@ -45,40 +45,46 @@ extension GitHubIntegration {
         return (name, commit, target["committedDate"]?.string ?? "", target["messageHeadline"]?.string ?? "")
     }
 
+    /// Tags compared with the default branch per sync: a repository with many tags gets its older
+    /// ones marked over the next syncs instead of spending its rate limit at once.
+    static let comparesPerSync = 100
+
     /// Syncs a repository's tags into the mirror. Returns how many there are.
     @discardableResult
     func syncTags(_ repo: String, store: any SyncedStore) async throws -> Int {
-        guard let connection, let graphQL = graphQLURL else { throw ToolError("Connect GitHub in Settings first.") }
+        guard connection != nil, let graphQL = graphQLURL else { throw ToolError("Connect GitHub in Settings first.") }
         let parts = repo.split(separator: "/").map(String.init)
         guard parts.count == 2 else { throw ToolError("Give repo as owner/name.") }
+        let client = try ingestClient
         let scope = Self.scope(repo)
-        let info = try await connection.get("/repos/\(repo)", service: "GitHub")
+        let info = try await client.json("/repos/\(repo)")
         let defaultBranch = info["default_branch"]?.string ?? "main"
         var tags: [(name: String, commit: String, date: String, subject: String)] = []
         var after: JSONValue = .null
         repeat {
-            var request = try HTTP.request(graphQL, method: "POST", body: ["query": .string(Self.tagsQuery),
-                                                                          "variables": ["owner": .string(parts[0]), "name": .string(parts[1]), "after": after]])
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            let (data, _) = try await connection.send(request, service: "GitHub")
-            let page = try JSONValue.parse(data)
+            let page = try await client.query(graphQL.absoluteString, body: ["query": .string(Self.tagsQuery),
+                                                                            "variables": ["owner": .string(parts[0]), "name": .string(parts[1]), "after": after]])
             if let message = page["errors"]?[0]?["message"]?.string { throw ToolError("GitHub: \(message)") }
             let refs = page["data"]?["repository"]?["refs"]
             tags += (refs?["nodes"]?.array ?? []).compactMap { Self.tagRecord($0, scope: scope) }
             after = refs?["pageInfo"]?["hasNextPage"]?.bool == true ? (refs?["pageInfo"]?["endCursor"] ?? .null) : .null
         } while after != .null && tags.count < 5_000
         // Whether each commit is on the default branch: reused from the mirror while the tag still
-        // points at the same commit, asked for otherwise.
+        // points at the same commit, asked for otherwise, newest first and at most
+        // `comparesPerSync`; the others stay unmarked (read as on it) until a later sync.
         let known = Dictionary(store.records(kind: Self.tagKind, scope: scope).map { ($0.key, $0.value) }, uniquingKeysWith: { first, _ in first })
         var onBase: [String: Bool] = [:]
-        let unknown = tags.filter { known[$0.name]?["commit"]?.string != $0.commit || known[$0.name]?["on_base"]?.bool == nil }
-        for (name, value) in known { if let flag = value["on_base"]?.bool { onBase[name] = flag } }
+        for tag in tags where known[tag.name]?["commit"]?.string == tag.commit {
+            if let flag = known[tag.name]?["on_base"]?.bool { onBase[tag.name] = flag }
+        }
+        let unknown = Array(tags.filter { onBase[$0.name] == nil }.sorted { $0.date > $1.date }.prefix(Self.comparesPerSync))
         // Six compares at a time.
         for start in stride(from: 0, to: unknown.count, by: 6) {
             let batch = Array(unknown[start..<min(start + 6, unknown.count)])
             let tasks = batch.map { tag in
                 Task { @MainActor in
-                    let compare = try await connection.get("/repos/\(repo)/compare/\(defaultBranch)...\(tag.commit)", service: "GitHub")
+                    // Each compare once: kept out of the ETag store, which a long tag list would churn.
+                    let compare = try JSONValue.parse(Data(try await client.text("/repos/\(repo)/compare/\(defaultBranch)...\(tag.commit)?per_page=1").utf8))
                     return (name: tag.name, onBase: ["behind", "identical"].contains(compare["status"]?.string ?? ""))
                 }
             }
@@ -89,7 +95,7 @@ extension GitHubIntegration {
         store.replace(kind: Self.tagKind, scope: scope, with: tags.map { tag in
             SyncedRecord(kind: Self.tagKind, scope: scope, key: tag.name,
                          value: Sanitizer.clean(["commit": .string(tag.commit), "date": .string(tag.date), "subject": .string(tag.subject),
-                                                 "on_base": .bool(onBase[tag.name] ?? true)]), source: id)
+                                                 "on_base": onBase[tag.name].map(JSONValue.bool) ?? .null]), source: id)
         })
         store.replace(kind: Self.repoKind, scope: scope, with: [
             SyncedRecord(kind: Self.repoKind, scope: scope, key: "info", value: ["default_branch": .string(defaultBranch)], source: id),
@@ -103,11 +109,12 @@ extension GitHubIntegration {
         let scope = Self.scope(repo)
         let key = base + "..." + head
         if let cached = store.record(kind: Self.rangeKind, scope: scope, key: key)?.value.array { return cached }
-        guard let connection else { throw ToolError("Connect GitHub in Settings first.") }
+        guard connection != nil else { throw ToolError("Connect GitHub in Settings first.") }
+        let client = try ingestClient
         var commits: [JSONValue] = []
         var page = 1
         while page <= 20 {
-            let compare = try await connection.get("/repos/\(repo)/compare/\(base)...\(head)?per_page=100&page=\(page)", service: "GitHub")
+            let compare = try JSONValue.parse(Data(try await client.text("/repos/\(repo)/compare/\(base)...\(head)?per_page=100&page=\(page)").utf8))
             let items = compare["commits"]?.array ?? []
             commits += items.filter { ($0["parents"]?.array?.count ?? 1) <= 1 }.map { item in
                 ["sha": item["sha"] ?? .null, "author": item["commit"]?["author"]?["name"] ?? .null,

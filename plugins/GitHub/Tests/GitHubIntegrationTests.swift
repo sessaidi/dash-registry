@@ -1,6 +1,7 @@
 import DashKit
 import DashKitUI
 import Foundation
+import Ingestor
 import Testing
 
 @MainActor
@@ -119,6 +120,44 @@ struct GitHubIntegrationTests {
         let before = StubURLProtocol.requests.count
         try await github.syncTags("acme/api", store: store)
         #expect(!StubURLProtocol.requests.dropFirst(before).contains { $0.url?.path().contains("/compare/") == true })
+    }
+
+    @Test func syncTagsComparesAtMostAHundredTagsPerSync() async throws {
+        let count = GitHubIntegration.comparesPerSync + 5
+        let day = { (i: Int) in Date(timeIntervalSince1970: 1_780_000_000 + Double(i) * 86_400).formatted(.iso8601) }
+        let nodes = (1...count).map { i in
+            #"{"name":"v\#(i)","target":{"__typename":"Commit","oid":"c\#(i)","committedDate":"\#(day(i))","messageHeadline":"Ship"}}"#
+        }
+        var table: [String: StubURLProtocol.Reply] = [
+            "/repos/acme/api": .json(#"{"default_branch":"main"}"#),
+            "/graphql": .json(#"{"data":{"repository":{"refs":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":["# + nodes.joined(separator: ",") + "]}}}}"),
+        ]
+        for i in 1...count { table["/repos/acme/api/compare/main...c\(i)"] = .json(#"{"status":"behind"}"#) }
+        StubURLProtocol.reset(table)
+        let github = make()
+        let store = MemorySyncedStore()
+        let compares = { StubURLProtocol.requests.filter { $0.url?.path().contains("/compare/") == true }.count }
+
+        #expect(try await github.syncTags("acme/api", store: store) == count)
+        #expect(compares() == GitHubIntegration.comparesPerSync)
+        // The newest are marked first; the oldest wait for the next sync, read as on the branch meanwhile.
+        let unmarked = store.records(kind: "git.tag", scope: "github:acme/api").filter { $0.value["on_base"]?.bool == nil }.map(\.key)
+        #expect(Set(unmarked) == Set((1...5).map { "v\($0)" }))
+
+        try await github.syncTags("acme/api", store: store)
+        #expect(compares() == count)
+        #expect(store.records(kind: "git.tag", scope: "github:acme/api").allSatisfy { $0.value["on_base"] == true })
+    }
+
+    @Test func syncTagsStopsWhenGitHubSaysTheLimitIsUsedUp() async throws {
+        StubURLProtocol.reset([
+            "/repos/acme/api": .json(#"{"default_branch":"main"}"#),
+            "/graphql": .json(#"{"message":"You have exceeded a secondary rate limit"}"#, status: 429),
+        ])
+        let github = make()
+        await #expect(throws: IngestError.self) { try await github.syncTags("acme/api", store: MemorySyncedStore()) }
+        #expect(IngestRateLimit.pausedUntil(service: GitHubAPI.service, scope: github.storeScope) != nil)
+        IngestRateLimit.resume(service: GitHubAPI.service, scope: github.storeScope)
     }
 
     @Test func syncRangeSkipsMergesAndIsCached() async throws {
