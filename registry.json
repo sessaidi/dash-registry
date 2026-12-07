@@ -171,14 +171,14 @@
       "id": "gcp",
       "name": "Google Cloud",
       "kind": "integration",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "plugin": {
-        "download": "dist/gcp-1.6.0.dashplugin.zip",
+        "download": "dist/gcp-1.7.0.dashplugin.zip",
         "minimumDashKit": "2.4.0",
         "provides": [
           "gcp"
         ],
-        "sha256": "e51f89affc92f30f438e19b2a1d32b3fdbe28f4acc46d1f3c45faacc42e6ee4d"
+        "sha256": "aea1d3454a3b77c1d74d993b57fd2569a570799bb94e3ca430eb6a2fb2d04693"
       },
       "description": "Google credentials refreshed in-process; signs *.googleapis.com requests.",
       "icon": "cloud",
