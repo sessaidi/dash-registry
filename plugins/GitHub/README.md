@@ -90,7 +90,7 @@ of their own.
 | `github.file` | `github_file` | A file at a ref |
 | `github.issues` | `github_issues` | Issues, without pull requests |
 | `github.releases` | `github_releases` | Recent releases |
-| `github.search` | `github_search` | Code, issue and repository search |
+| `github.search` | `github_search` | Code, issue and repository search: up to `limit` results (30 by default, at most 300); issues and pull requests keep their repository, update time, merge time and draft state |
 | `github.notifications` | `github_notifications` | Unread notifications (none marked read) |
 | `github.tags` | `github_tags` | Tags with their commit and whether it's on the default branch (the release timeline's mirror) |
 | `github.range` | `github_range` | Commits between two commits or tags |
