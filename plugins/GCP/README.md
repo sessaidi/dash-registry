@@ -80,9 +80,24 @@ and `refresh` (the `data_fetch` call that refreshes it). If nothing is stored ye
 
 Inputs that go into a URL path (project, location, name…) must be plain names. Relative windows
 (`since: 1h`) count from the fetch. Answers over 100,000 characters are cut. DashQL datasets:
-`gcp_logs`, `gcp_errors` and `gcp_builds`, the fetched rows with their `project`, `synced_at` and
-`stale`. Fetched Pub/Sub topics and subscriptions join the knowledge graph as `topic:gcp:…`
+`gcp_projects`, `gcp_run_services` and `gcp_clusters` (from the tables below), and `gcp_logs`,
+`gcp_errors` and `gcp_builds` (every stored answer, with their `project`), each with `synced_at`
+and `stale`. Fetched Pub/Sub topics and subscriptions join the knowledge graph as `topic:gcp:…`
 nodes, `same_as` the code's `topic:pubsub:<name>`.
+
+## Tables
+
+Google Cloud keeps typed tables of what its fetchers stored, in its own file
+(`~/Library/Application Support/Dash/Ingest/gcp.store`), for the credentials in use. They mirror the fetch cache and are
+rebuilt from it when the file is made again.
+
+| Table | Filled by | One row per |
+|---|---|---|
+| `GCPProject` | `gcp.projects` | Project: id, name, state |
+| `GCPBuild` | `gcp.cloud_builds` | Build, per project: status, repo, branch, commit, start, finish, failure, log URL |
+| `GCPErrorGroup` | `gcp.error_groups` | Error group, per project: message, service, version, count, users, first and last seen |
+| `GCPRunService` | `gcp.cloud_run_services` | Cloud Run service, per project: URL, revision, image, ready state, last change and who |
+| `GCPCluster` | `gcp.gke_clusters` | GKE cluster, per project and location: status, version, nodes, Autopilot |
 
 ## For feature authors
 
