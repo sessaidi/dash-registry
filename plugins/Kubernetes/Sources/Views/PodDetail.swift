@@ -129,10 +129,12 @@ struct PodDetailSheet: View {
         }
     }
 
+    /// The cluster's action, run because the user clicked Delete: it keeps a record in the queue.
     private func delete() async {
-        guard let connection, let url = connection.url(podPath) else { return }
+        guard let cluster = feature.cluster else { return }
         do {
-            _ = try await connection.send(try HTTP.request(url, method: "DELETE"), service: "Kubernetes")
+            _ = try await cluster.performAction("kubernetes.pod.delete", ["name": .string(pod.name), "namespace": .string(pod.namespace),
+                                                                          "context": context.map(JSONValue.string) ?? nil], cause: "From Pods")
             host.emit("pod.deleted", from: feature, title: "Deleted pod \(pod.name)", detail: "\(pod.namespace) on \(contextName ?? "the current context")", importance: .info)
             await onChange()
             dismiss()

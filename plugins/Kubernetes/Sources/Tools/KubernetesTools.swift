@@ -93,6 +93,7 @@ extension KubernetesIntegration {
     }
 
     /// What changes a cluster: the user approves each call, and Dashii and agents never get them.
+    /// Each runs as the cluster's action (`kubernetes.deployment.*`), with a record in the queue.
     var writeTools: [DashiiTool] {
         let namespaceProperty = JSONSchema.string("Namespace; default: the one set in Settings.")
         return [
@@ -100,9 +101,7 @@ extension KubernetesIntegration {
                        properties: ["name": JSONSchema.string("Deployment name."), "namespace": namespaceProperty], required: ["name"], requiresApproval: true, writesRemotely: true) { [weak self] input in
                 guard let self else { return nil }
                 let request = try input.toolInput(DeploymentInput.self)
-                try await patch("/apis/apps/v1/namespaces/\(ns(request.namespace))/deployments/\(request.name)",
-                                ["spec": ["template": ["metadata": ["annotations": ["kubectl.kubernetes.io/restartedAt": .string(ISO8601DateFormatter().string(from: .now))]]]]],
-                                contentType: "application/strategic-merge-patch+json")
+                _ = try await performAction("kubernetes.deployment.restart", ["name": .string(request.name), "namespace": request.namespace.map(JSONValue.string) ?? nil])
                 return "restarted"
             },
             DashiiTool(name: "k8s_scale", description: "Set a deployment's replica count (kubectl scale).",
@@ -111,20 +110,10 @@ extension KubernetesIntegration {
                 guard let self else { return nil }
                 let request = try input.toolInput(ScaleInput.self)
                 guard (0...50).contains(request.replicas) else { throw ToolError("Replicas must be between 0 and 50.") }
-                try await patch("/apis/apps/v1/namespaces/\(ns(request.namespace))/deployments/\(request.name)",
-                                ["spec": ["replicas": .number(Double(request.replicas))]], contentType: "application/merge-patch+json")
+                _ = try await performAction("kubernetes.deployment.scale", ["name": .string(request.name), "namespace": request.namespace.map(JSONValue.string) ?? nil,
+                                                                            "replicas": .number(Double(request.replicas))])
                 return ["replicas": .number(Double(request.replicas))]
             },
         ]
-    }
-
-    private func patch(_ path: String, _ body: JSONValue, contentType: String) async throws {
-        let connection = try requireConnection()
-        guard let url = connection.url(path) else { throw ToolError("Bad path \(path)") }
-        var request = URLRequest(url: url)
-        request.httpMethod = "PATCH"
-        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data(body.jsonString().utf8)
-        _ = try await connection.send(request, service: "Kubernetes")
     }
 }

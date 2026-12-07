@@ -167,6 +167,25 @@ struct KubernetesFetchTests {
         #expect(eks.schedule.status["pods"]?.error == blocked)
     }
 
+    @Test func changesAreTheClustersActions() async throws {
+        serve(["/apis/apps/v1/namespaces/team-a/deployments/web": #"{"spec":{"replicas":3}}"#, Self.ns + "/pods/web-1": "{}"])
+        #expect(k8s.executors.map(\.id) == ["kubernetes.deployment.restart", "kubernetes.deployment.scale", "kubernetes.pod.delete"])
+
+        // The user's command runs at once; scaling remembers the count before, for Undo.
+        #expect(try await dash.runTool("k8s_scale", ["name": "web", "replicas": 5]) == ["replicas": 5])
+        let scaled = try #require(dash.actionQueue.records.first)
+        #expect(scaled.action == "kubernetes.deployment.scale" && scaled.summary == "Scale deployment team-a/web to 5")
+        #expect(scaled.undo == ActionUndo(action: "kubernetes.deployment.scale", input: ["name": "web", "namespace": nil, "replicas": 3]))
+        #expect(StubProtocol.requests(stub).last?.httpMethod == "PATCH")
+        await #expect(throws: ToolError.self) { try await dash.runTool("k8s_rollout_restart", ["name": "../web"]) }
+
+        // An agent only proposes: the pod stays until the user approves.
+        let proposed = try await dash.propose("kubernetes.pod.delete", ["name": "web-1"], by: .agent("sre"))
+        #expect(proposed.status == .awaitingApproval && !StubProtocol.requests(stub).contains { $0.httpMethod == "DELETE" })
+        _ = await dash.actionQueue.approve(proposed.id)
+        #expect(StubProtocol.requests(stub).last?.httpMethod == "DELETE" && StubProtocol.requests(stub).last?.url?.path() == Self.ns + "/pods/web-1")
+    }
+
     @Test func theScheduleKeepsPodsFetched() async throws {
         serve([Self.ns + "/pods": Self.podList])
         #expect(k8s.schedule.items.filter { k8s.schedule.isOn($0) }.map(\.fetcher) == ["k8s.pods"])
