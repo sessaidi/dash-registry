@@ -73,14 +73,14 @@
       "id": "backend-meeting",
       "name": "Backend Meeting",
       "kind": "feature",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "plugin": {
-        "download": "dist/backend-meeting-1.4.0.dashplugin.zip",
-        "minimumDashKit": "2.0.0",
+        "download": "dist/backend-meeting-1.5.0.dashplugin.zip",
+        "minimumDashKit": "2.4.0",
         "provides": [
           "backend-meeting"
         ],
-        "sha256": "a319eab95c1940128c7a7e9fd60b288650d7f27fee8dc3488a5ca44e3291f0bf"
+        "sha256": "11d7bdceaf7f111187afaecda78912e49dc4b5996d8fbc78225b1a0bdb170a14"
       },
       "description": "Your highlights for the backend meeting: PRs, tickets and activity since the last report (1\u201310 week cycles), grouped into themes.",
       "icon": "person.2.wave.2",
