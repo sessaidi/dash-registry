@@ -196,40 +196,38 @@ final class BackendMeetingFeature: DashExtension {
         return .object(result)
     }
 
+    /// Fetches through an integration's fetcher (`data_fetch`), then reads what it stored with its
+    /// reader: the meeting never calls GitHub or Jira itself.
+    func throughIntegration(_ integration: String, fetcher: String, reader: String, _ input: JSONValue) async throws -> JSONValue {
+        guard let host, let source = host.integration(integration) else { throw ToolError("The \(integration) integration is not installed.") }
+        _ = try await host.fetch(fetcher, input)
+        guard let tool = source.tools.first(where: { $0.name == reader }) else { throw ToolError("Update the \(source.name) plugin: it has no \(reader).") }
+        let answer = try await tool.run(input)
+        guard answer["fetched"] != false else { throw ToolError("\(source.name) stored nothing for \(fetcher).") }
+        return answer
+    }
+
     /// The user's PRs updated in the range, across their organisations and personal repositories.
     func pullRequests(range: ReportRange) async throws -> [AuthoredPull] {
-        guard let github = host?.integration("github"), let connection = github.connection else { throw ToolError("Connect GitHub first.") }
+        guard let github = host?.integration("github") else { throw ToolError("Connect GitHub first.") }
         var login = github.exports["login"]?.string ?? ""
-        if login.isEmpty { login = try await connection.get("/user", service: "GitHub")["login"]?.string ?? "" }
+        if login.isEmpty { login = try await throughIntegration("github", fetcher: "github.whoami", reader: "github_whoami", [:])["login"]?.string ?? "" }
         guard !login.isEmpty else { throw ToolError("Couldn't tell who you are on GitHub.") }
-        let orgs = ((try? await connection.get("/user/orgs?per_page=100", service: "GitHub"))?.array ?? []).compactMap { $0["login"]?.string }
+        let orgs = ((try? await throughIntegration("github", fetcher: "github.api", reader: "github_api_read", ["path": "/user/orgs?per_page=100"]))?["items"]?.array ?? [])
+            .compactMap { $0["login"]?.string }
         let base = "author:\(login) is:pr updated:\(range.startDay)..\(range.endDay)"
         var seen = Set<String>()
         var result: [AuthoredPull] = []
         // The org-less query catches personal repositories; per-org queries catch org repositories it can miss.
         for query in [base] + orgs.map({ "\(base) org:\($0)" }) {
-            for item in try await search(query, connection: connection) {
-                guard let pull = AuthoredPull(item: item), seen.insert(pull.url).inserted else { continue }
+            let found = try await throughIntegration("github", fetcher: "github.search", reader: "github_search",
+                                                     ["kind": "issues", "query": .string(query), "limit": 300])
+            for item in found["items"]?.array ?? [] {
+                guard let pull = AuthoredPull(found: item), seen.insert(pull.url).inserted else { continue }
                 result.append(pull)
             }
         }
         return result.sorted { $0.updated > $1.updated }
-    }
-
-    private func search(_ query: String, connection: IntegrationConnection) async throws -> [JSONValue] {
-        var items: [JSONValue] = []
-        for page in 1...5 {
-            guard var components = connection.url("/search/issues").flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else { break }
-            components.queryItems = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "per_page", value: "100"), URLQueryItem(name: "page", value: String(page))]
-            guard let url = components.url else { break }
-            var request = URLRequest(url: url)
-            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            let (data, _) = try await connection.send(request, service: "GitHub")
-            let batch = try JSONValue.parse(data)["items"]?.array ?? []
-            items += batch
-            if batch.count < 100 { break }
-        }
-        return items
     }
 
     static func ticketsJQL(range: ReportRange) -> String {
@@ -237,25 +235,17 @@ final class BackendMeetingFeature: DashExtension {
         return "assignee = currentUser() AND updated >= \"\(range.startDay)\" AND updated < \"\(ReportRange.day(after))\" ORDER BY updated DESC"
     }
 
-    /// Jira issues assigned to the user and updated in the range (GET search, read-only).
+    /// Jira issues assigned to the user and updated in the range, through Atlassian's `jira.search`.
+    /// An issue counts as resolved when it's in the done category, since it entered it.
     func tickets(range: ReportRange) async throws -> [JSONValue] {
-        guard let connection = host?.integration("atlassian")?.connection,
-              var components = connection.url("/rest/api/3/search/jql").flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else { return [] }
-        components.queryItems = [
-            URLQueryItem(name: "jql", value: Self.ticketsJQL(range: range)),
-            URLQueryItem(name: "fields", value: "summary,status,issuetype,priority,project,resolutiondate"),
-            URLQueryItem(name: "maxResults", value: "100"),
-        ]
-        guard let url = components.url else { return [] }
-        var request = URLRequest(url: url)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, _) = try await connection.send(request, service: "Jira")
-        return (try JSONValue.parse(data)["issues"]?.array ?? []).map { issue in
-            let fields = issue["fields"]
-            return ["key": issue["key"] ?? .null, "summary": fields?["summary"] ?? .null,
-                    "status": fields?["status"]?["name"] ?? .null, "status_category": fields?["status"]?["statusCategory"]?["key"] ?? .null,
-                    "type": fields?["issuetype"]?["name"] ?? .null, "project": fields?["project"]?["name"] ?? .null,
-                    "resolved": fields?["resolutiondate"] ?? .null]
+        let found = try await throughIntegration("atlassian", fetcher: "jira.search", reader: "jira_jql_search",
+                                                 ["jql": .string(Self.ticketsJQL(range: range)), "limit": 100])
+        return (found["items"]?.array ?? []).map { issue in
+            let key = issue["key"]?.string ?? ""
+            let done = issue["status_category"]?.string == "done"
+            return ["key": .string(key), "summary": issue["summary"] ?? .null, "status": issue["status"] ?? .null,
+                    "status_category": issue["status_category"] ?? .null, "type": issue["type"] ?? .null,
+                    "project": .string(String(key.split(separator: "-").first ?? "")), "resolved": done ? issue["in_status_since"] ?? .null : .null]
         }
     }
 }

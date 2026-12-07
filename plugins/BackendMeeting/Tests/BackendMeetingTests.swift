@@ -6,47 +6,41 @@ import Testing
 
 @MainActor
 struct BackendMeetingTests {
-    private func make(jira: Bool = true) throws -> (BackendMeetingFeature, TestHost, String, String, URL) {
-        let gh = "gh-\(UUID().uuidString.prefix(8)).test"
-        let atl = "atl-\(UUID().uuidString.prefix(8)).test"
+    private func make(jira: Bool = true) throws -> (BackendMeetingFeature, TestHost, FakeSource, FakeSource, URL) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "backend-meeting-\(UUID().uuidString)")
         let feature = BackendMeetingFeature(defaults: UserDefaults(suiteName: "backend-meeting-\(UUID().uuidString)")!)
         feature.outputFolder = folder.path
-        var items: [any DashExtension] = [TestIntegration(id: "github", baseURL: URL(string: "https://\(gh)")!, exports: ["login": "me"]), feature]
-        if jira { items.insert(TestIntegration(id: "atlassian", baseURL: URL(string: "https://\(atl)")!), at: 0) }
+        let github = FakeSource(id: "github", exports: ["login": "me"],
+                                readers: ["github.search": "github_search", "github.api": "github_api_read", "github.whoami": "github_whoami"])
+        let atlassian = FakeSource(id: "atlassian", readers: ["jira.search": "jira_jql_search"])
+        var items: [any DashExtension] = [github, feature]
+        if jira { items.insert(atlassian, at: 0) }
         let host = try TestHost(items)
         host.start(items)
-        return (feature, host, gh, atl, folder)
+        return (feature, host, github, atlassian, folder)
     }
 
-    nonisolated private static let searchBody = """
-        {"items": [
-          {"number": 12, "title": "KAN-12 renew subscriptions", "state": "closed", "html_url": "https://github.com/acme/api/pull/12",
-           "repository_url": "https://api.github.com/repos/acme/api", "updated_at": "2026-11-10T10:00:00Z", "pull_request": {"merged_at": "2026-11-10T10:00:00Z"}},
-          {"number": 13, "title": "KAN-13 observability", "state": "open", "draft": false, "html_url": "https://github.com/acme/api/pull/13",
-           "repository_url": "https://api.github.com/repos/acme/api", "updated_at": "2026-11-11T10:00:00Z", "pull_request": {"merged_at": null}},
-          {"number": 14, "title": "abandoned", "state": "closed", "html_url": "https://github.com/acme/api/pull/14",
-           "repository_url": "https://api.github.com/repos/acme/api", "updated_at": "2026-11-09T10:00:00Z", "pull_request": {"merged_at": null}},
-          {"number": 15, "title": "an issue, not a PR", "state": "open", "html_url": "https://github.com/acme/api/issues/15",
-           "repository_url": "https://api.github.com/repos/acme/api", "updated_at": "2026-11-09T10:00:00Z"}
-        ]}
-        """
+    /// GitHub's stored search items (`github.search`, kind issues), as its reader returns them.
+    nonisolated private static let found: JSONValue = ["count": 4, "items": [
+        ["number": 12, "title": "KAN-12 renew subscriptions", "state": "closed", "pr": true, "repo": "acme/api", "url": "https://github.com/acme/api/pull/12",
+         "updated": "2026-11-10T10:00:00Z", "merged": "2026-11-10T10:00:00Z", "draft": false],
+        ["number": 13, "title": "KAN-13 observability", "state": "open", "pr": true, "repo": "acme/api", "url": "https://github.com/acme/api/pull/13",
+         "updated": "2026-11-11T10:00:00Z", "draft": false],
+        ["number": 14, "title": "abandoned", "state": "closed", "pr": true, "repo": "acme/api", "url": "https://github.com/acme/api/pull/14",
+         "updated": "2026-11-09T10:00:00Z", "draft": false],
+        ["number": 15, "title": "an issue, not a PR", "state": "open", "pr": false, "repo": "acme/api", "url": "https://github.com/acme/api/issues/15",
+         "updated": "2026-11-09T10:00:00Z"],
+    ]]
 
-    private func serveGitHub(_ host: String) {
-        StubHTTP.serve(host) { request in
-            switch request.url?.path() ?? "" {
-            case "/user/orgs": (200, Data(#"[{"login": "acme"}]"#.utf8), [:])
-            case "/search/issues": (200, Data(Self.searchBody.utf8), [:])
-            default: (404, Data(), [:])
-            }
+    private func serveGitHub(_ github: FakeSource) {
+        github.answers["github.api"] = { _ in [["login": "acme"]] }
+        github.answers["github.search"] = { _ in Self.found }
+    }
+
+    private func serveJira(_ atlassian: FakeSource) {
+        atlassian.answers["jira.search"] = { _ in
+            [["key": "KAN-12", "summary": "Renewals", "status": "Done", "status_category": "done", "type": "Story", "in_status_since": "2026-11-10T09:00:00Z"]]
         }
-    }
-
-    private func serveJira(_ host: String) {
-        StubHTTP.serve(host, json: """
-            {"issues": [{"key": "KAN-12", "fields": {"summary": "Renewals", "status": {"name": "Done", "statusCategory": {"key": "done"}},
-             "issuetype": {"name": "Story"}, "project": {"name": "Kan"}, "resolutiondate": "2026-11-10"}}]}
-            """)
     }
 
     @Test func rangeStartsAtTheLastReportOrTheCycle() {
@@ -67,29 +61,27 @@ struct BackendMeetingTests {
     }
 
     @Test func pullsAreClassifiedAndDeduplicated() async throws {
-        let (feature, host, gh, _, _) = try make(jira: false)
+        let (feature, host, github, _, _) = try make(jira: false)
         defer { withExtendedLifetime(host) {} }
-        serveGitHub(gh)
+        serveGitHub(github)
         let range = ReportRange(start: .now.addingTimeInterval(-14 * 86400), end: .now)
         let pulls = try await feature.pullRequests(range: range)
         // Same items from the org-less and the org query: kept once; the issue is dropped.
         #expect(pulls.map(\.number) == [13, 12, 14])
         #expect(pulls.map(\.state) == [.open, .merged, .closed])
         #expect(pulls.first?.repo == "acme/api" && pulls.first?.tickets == ["KAN-13"])
-        let queries = StubHTTP.requests(gh).compactMap { request in
-            URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value
-        }
+        let queries = github.fetched.filter { $0.fetcher == "github.search" }.compactMap { $0.input["query"]?.string }
         #expect(queries.count == 2 && queries.allSatisfy { $0.hasPrefix("author:me is:pr updated:") })
         #expect(queries.last?.hasSuffix(" org:acme") == true)
-        // Read-only: only GETs.
-        #expect(StubHTTP.requests(gh).allSatisfy { ($0.httpMethod ?? "GET") == "GET" })
+        // Through GitHub's fetchers only: the organisations from github.api, the PRs from github.search.
+        #expect(github.fetched.map(\.fetcher) == ["github.api", "github.search", "github.search"])
     }
 
     @Test func generatesStoresAndWritesTheReport() async throws {
-        let (feature, host, gh, atl, folder) = try make()
+        let (feature, host, github, atlassian, folder) = try make()
         defer { try? FileManager.default.removeItem(at: folder) }
-        serveGitHub(gh)
-        serveJira(atl)
+        serveGitHub(github)
+        serveJira(atlassian)
         host.activity.emit("agent.pr_opened", source: "agents", title: "Draft PR opened for KAN-13", importance: .notable)
         host.testDashii.reply = "```markdown\n- **Renewals**: subscriptions renew automatically\n- **In chantier**:\n  - observability on renewals (open PR)\n```"
         let range = feature.nextRange(cycleWeeks: 2, sinceLastReport: true)
@@ -103,7 +95,8 @@ struct BackendMeetingTests {
         #expect(data["pull_requests"]?.array?.compactMap { $0["number"]?.int } == [13, 12])
         #expect(data["tickets"]?.array?.first?["key"] == "KAN-12")
         #expect(data["dash_activity"]?.array?.first?["title"] == "Draft PR opened for KAN-13")
-        #expect(StubHTTP.requests(atl).first?.url?.query()?.contains("currentUser") == true)
+        #expect(atlassian.fetched.first?.input["jql"]?.string?.contains("currentUser") == true)
+        #expect(data["tickets"]?.array?.first?["project"] == "KAN" && data["tickets"]?.array?.first?["resolved"] == "2026-11-10T09:00:00Z")
 
         // Stored: the next report starts where this one ended.
         #expect(feature.reports().map(\.id) == [report.id])
@@ -119,9 +112,9 @@ struct BackendMeetingTests {
     }
 
     @Test func jiraIsOptional() async throws {
-        let (feature, host, gh, _, folder) = try make(jira: false)
+        let (feature, host, github, _, folder) = try make(jira: false)
         defer { try? FileManager.default.removeItem(at: folder) }
-        serveGitHub(gh)
+        serveGitHub(github)
         host.testDashii.reply = "- **Renewals**: done"
         _ = try await feature.generate(range: feature.nextRange(cycleWeeks: 1, sinceLastReport: false), cycleWeeks: 1)
         let data = try JSONValue.parse(Data(try #require(host.testDashii.calls.last).prompt.utf8))
@@ -144,5 +137,51 @@ struct BackendMeetingTests {
         #expect(WidgetType(BackendMeetingWidget.self).preview != nil)
         #expect(BackendMeetingPlugin.makeExtensions().map(\.id) == ["backend-meeting"])
         #expect(BackendMeetingFeature.ticketsJQL(range: ReportRange(start: .now, end: .now)).hasPrefix("assignee = currentUser() AND updated >= "))
+    }
+}
+
+/// An integration with fetchers and readers in the shape Dash's integrations store: a fetcher
+/// stores what `answers` gives for its input, and the reader with the same input reads it back
+/// (lists under `items`).
+@MainActor
+final class FakeSource: Integration {
+    let id: String
+    let name: String
+    let systemImage = "testtube.2"
+    var isConnected: Bool { true }
+    var exports: JSONValue
+    /// Fetcher name → reader name.
+    let readerNames: [String: String]
+    var answers: [String: (JSONValue) -> JSONValue] = [:]
+    private(set) var fetched: [(fetcher: String, input: JSONValue)] = []
+    private var stored: [String: JSONValue] = [:]
+
+    init(id: String, exports: JSONValue = [:], readers: [String: String]) {
+        self.id = id
+        name = id.capitalized
+        self.exports = exports
+        readerNames = readers
+    }
+
+    var connection: IntegrationConnection? { IntegrationConnection(baseURL: URL(string: "https://\(id).test")!, headers: [:], session: StubHTTP.session) }
+
+    var fetchers: [DataFetcher] {
+        readerNames.keys.sorted().map { name in
+            DataFetcher(name: name, summary: name) { [weak self] input in
+                guard let self, let answer = answers[name] else { throw ToolError("\(name): not found") }
+                fetched.append((name, input))
+                stored[name + input.jsonString()] = answer(input)
+                return ["stored": 1]
+            }
+        }
+    }
+
+    var tools: [DashiiTool] {
+        readerNames.sorted { $0.key < $1.key }.map { fetcher, reader in
+            DashiiTool(name: reader, description: reader) { [weak self] input in
+                guard let data = self?.stored[fetcher + input.jsonString()] else { return ["fetched": false] }
+                return data.array.map { ["items": .array($0), "stale": false] } ?? data.merging(["stale": false])
+            }
+        }
     }
 }

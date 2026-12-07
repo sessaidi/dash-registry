@@ -74,16 +74,15 @@ struct AuthoredPull: Equatable, Sendable {
         text.matches(of: /[A-Z][A-Z0-9]+-\d+/).map { String($0.output) }
     }
 
-    /// A GitHub search item (`/search/issues`), or nil when it isn't a pull request.
-    init?(item: JSONValue) {
-        guard let pull = item["pull_request"], pull != .null, let number = item["number"]?.int else { return nil }
-        let repository = item["repository_url"]?.string ?? ""
-        repo = repository.split(separator: "/").suffix(2).joined(separator: "/")
+    /// An item of GitHub's `github.search` (kind issues), or nil when it isn't a pull request.
+    init?(found item: JSONValue) {
+        guard item["pr"]?.bool == true, let number = item["number"]?.int else { return nil }
+        repo = item["repo"]?.string ?? ""
         self.number = number
         title = item["title"]?.string ?? ""
-        url = item["html_url"]?.string ?? ""
-        updated = item["updated_at"]?.string ?? ""
-        if let merged = pull["merged_at"]?.string, !merged.isEmpty {
+        url = item["url"]?.string ?? ""
+        updated = item["updated"]?.string ?? ""
+        if let merged = item["merged"]?.string, !merged.isEmpty {
             state = .merged
         } else if item["state"]?.string == "open" {
             state = item["draft"]?.bool == true ? .draft : .open
