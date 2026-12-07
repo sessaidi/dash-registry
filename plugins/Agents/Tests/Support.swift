@@ -79,6 +79,19 @@ final class FakeIntegration: Integration {
     var connection: IntegrationConnection? {
         IntegrationConnection(baseURL: baseURL, headers: ["Authorization": "Bearer fake"], session: URLSession(configuration: StubProtocol.configuration()))
     }
+
+    /// The actions it runs (a GitHub that can open pull requests), and what each one was given.
+    var actionIDs: [String] = []
+    private(set) var performed: [(id: String, input: JSONValue)] = []
+
+    var executors: [ActionExecutor] {
+        actionIDs.map { id in
+            ActionExecutor(id: id, title: id, summary: id) { [weak self] input in
+                self?.performed.append((id, input))
+                return ["number": 9, "url": "https://github.com/acme/api/pull/9"]
+            }
+        }
+    }
 }
 
 @MainActor

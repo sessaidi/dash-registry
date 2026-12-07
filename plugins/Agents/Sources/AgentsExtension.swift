@@ -531,17 +531,29 @@ final class AgentsExtension: DashExtension {
 
     /// Pushes the branch and opens the draft PR the user reviewed and confirmed.
     func createPullRequest(_ session: AgentSession, draft: PullRequestDraft) async throws -> String {
-        guard let connection = host?.integration("github")?.connection else { throw ToolError("Connect GitHub to open pull requests.") }
-        let github = GitHubClient(connection: connection)
+        guard host?.integration("github")?.connection != nil else { throw ToolError("Connect GitHub to open pull requests.") }
         let worktree = URL(filePath: session.worktreePath)
         let slug = try await Git.gitHubSlug(worktree)
         try await Git.git(["push", "-u", "origin", session.branch], in: worktree)
-        let pull = try await github.createPull(slug, title: draft.title, head: session.branch, base: draft.base, body: draft.body, draft: true)
-        let url = pull["html_url"]?.string ?? ""
+        let url = try await openPull(slug, head: session.branch, draft: draft)
         session.prURL = url
         append(session, role: "info", text: "Opened draft PR \(url)")
         // The Pull Requests feature picks the new PR up on its next poll.
         host?.emit("agent.pr_opened", from: self, title: "Draft PR opened for \(session.issueKey)", link: url, importance: .notable)
         return url
+    }
+
+    /// Opens the draft PR as GitHub's action (`github.pull.create`): the user confirmed it here, so
+    /// it runs at once, with a record in the actions queue. Returns its URL.
+    func openPull(_ slug: String, head: String, draft: PullRequestDraft) async throws -> String {
+        guard let host else { throw ToolError("Agents isn't started.") }
+        guard host.executors.contains(where: { $0.id == "github.pull.create" }) else {
+            throw ToolError("Update the GitHub plugin (1.14 or later): Agents opens pull requests through its actions.")
+        }
+        let record = try await host.perform("github.pull.create", [
+            "repo": .string(slug), "head": .string(head), "base": .string(draft.base), "title": .string(draft.title),
+            "body": .string(draft.body), "draft": true,
+        ], cause: "From Agents")
+        return record.result?["url"]?.string ?? ""
     }
 }

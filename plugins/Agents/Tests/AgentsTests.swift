@@ -405,32 +405,18 @@ struct GitTests {
 @MainActor
 @Suite(.serialized)
 struct ClientTests {
-    @Test func gitHubCreatesADraftPull() async throws {
-        StubProtocol.serve("github-pulls.test", json: #"{"html_url":"https://github.com/acme/api/pull/9"}"#, status: 201)
-        let github = try #require(FakeIntegration(id: "github", baseURL: URL(string: "https://github-pulls.test")!).connection.map(GitHubClient.init(connection:)))
-        let pull = try await github.createPull("acme/api", title: "[KAN-1] t", head: "kan-1-t", base: "main", body: "Jira: KAN-1", draft: true)
-        #expect(pull["html_url"] == "https://github.com/acme/api/pull/9")
-
-        let request = try #require(StubProtocol.requests("github-pulls.test").first)
-        #expect(request.httpMethod == "POST" && request.url?.path() == "/repos/acme/api/pulls")
-        #expect(request.value(forHTTPHeaderField: "X-GitHub-Api-Version") == "2022-11-28")
-        // URLProtocol sees the body as a stream; the request was built with HTTP.request, which sets httpBody.
-        let body = request.httpBody ?? request.httpBodyStream.map(Self.read) ?? Data()
-        let json = try JSONValue.parse(body)
-        #expect(json["head"] == "kan-1-t" && json["base"] == "main" && json["draft"] == true && json["title"] == "[KAN-1] t")
-    }
-
-    static func read(_ stream: InputStream) -> Data {
-        var data = Data()
-        stream.open()
-        defer { stream.close() }
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while stream.hasBytesAvailable {
-            let count = stream.read(&buffer, maxLength: buffer.count)
-            guard count > 0 else { break }
-            data.append(buffer, count: count)
-        }
-        return data
+    @Test func draftPullsAreGitHubsAction() async throws {
+        let github = FakeIntegration(id: "github", baseURL: URL(string: "https://github-pulls.test")!)
+        github.actionIDs = ["github.pull.create"]
+        let (agents, host) = makeAgents([github])
+        let draft = PullRequestDraft(title: "[KAN-1] t", body: "Jira: KAN-1", base: "main", branch: "kan-1-t", repoTemplate: false)
+        #expect(try await agents.openPull("acme/api", head: "kan-1-t", draft: draft) == "https://github.com/acme/api/pull/9")
+        #expect(github.performed.map(\.id) == ["github.pull.create"])
+        #expect(github.performed.first?.input == ["repo": "acme/api", "head": "kan-1-t", "base": "main", "title": "[KAN-1] t", "body": "Jira: KAN-1", "draft": true])
+        #expect(host.actionQueue.records.first?.cause == "From Agents" && StubProtocol.requests("github-pulls.test").isEmpty)
+        // An older GitHub without the action: say so instead of sending anything.
+        github.actionIDs = []
+        await #expect(throws: ToolError.self) { try await agents.openPull("acme/api", head: "kan-1-t", draft: draft) }
     }
 }
 
