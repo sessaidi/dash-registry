@@ -123,6 +123,35 @@ These tools call GitHub, so Dash never gives them to Dashii or agents (`callsSer
 | `github_api_get` | GETs any REST path; answers over 100,000 characters are truncated |
 | `github_sync_tags`, `github_sync_compare` | Releases: they fill the `git.tag`, `git.repo` and `git.range` mirror |
 
+`github.tags` asks for a repository's tags with a GraphQL query and compares each new tag with the
+default branch, through the same client as the other fetchers (retries, rate-limit pause). It
+compares at most 100 tags per sync, newest first: a repository with more marks the rest over the
+next syncs, and Releases reads an unmarked tag as on the default branch meanwhile.
+
+## Actions
+
+Everything Dash changes on GitHub is one of GitHub's actions, run by Dash's actions queue
+(DashKit 2.5). Features `perform` them when you click (Pull Requests' merge buttons and Reviews
+tab); Dashii, agents and Flows only `propose` them, and a proposal waits in Settings › Automation ›
+Actions until you approve it. Where it's cheap, an action reads what it changes first so the queue
+can offer Undo.
+
+| Action | What it does | Undo |
+|---|---|---|
+| `github.pull.merge` | Merges a pull request (`merge`, `squash` or `rebase`) | None |
+| `github.pull.create` | Opens a pull request from a pushed branch (draft by default) | Closes it |
+| `github.pull.close` / `.reopen` | Closes a pull request without merging, or reopens it | The opposite |
+| `github.pull.comment` | Comments on a pull request's conversation | Deletes it |
+| `github.comment.delete` | Deletes one of your conversation comments | Posts it again |
+| `github.review.reply` | Replies in a review thread on the code | Deletes the reply |
+| `github.review_comment.delete` | Deletes one of your comments on the code | Posts the reply again |
+| `github.review.submit` | Approves, requests changes or comments as a review | None |
+| `github.thread.resolve` | Resolves a review thread, or reopens it | The opposite |
+
+Writes that are safe to repeat (a merge, a state, a resolve) are retried on passing errors; a
+comment or a review is not retried after an error that may mean it went through. The token needs
+**Pull requests: Read and write** for these.
+
 ## For feature authors
 
 The connection uses the API URL and sends `Authorization: Bearer`,
