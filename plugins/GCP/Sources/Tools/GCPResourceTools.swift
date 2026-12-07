@@ -144,19 +144,11 @@ extension GCPIntegration {
         return parts.joined(separator: " AND ")
     }
 
-    /// `getIamPolicy` is a POST that only reads; it's sent to that one endpoint only.
+    /// `getIamPolicy` is a POST that only reads; it's sent to that one endpoint only, through `ingestClient`.
     func iamPolicy(_ project: String) async throws -> JSONValue {
-        let connection = try requireConnection()
-        guard project.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }),
-              let url = URL(string: "https://cloudresourcemanager.googleapis.com/v1/projects/\(project):getIamPolicy") else {
-            throw ToolError("Bad project id \(project).")
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data(#"{"options":{"requestedPolicyVersion":3}}"#.utf8)
-        let (data, _) = try await connection.send(request, service: "Google Cloud")
-        return try JSONValue.parse(data)
+        guard !project.isEmpty, project.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { throw ToolError("Bad project id \(project).") }
+        return try await ingestClient.query("https://cloudresourcemanager.googleapis.com/v1/projects/\(project):getIamPolicy",
+                                            body: ["options": ["requestedPolicyVersion": 3]])
     }
 
     /// The newest value of a Pub/Sub subscription metric, per subscription id, over the last 10 minutes.

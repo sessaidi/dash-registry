@@ -65,17 +65,12 @@ extension GCPIntegration {
         ]
     }
 
+    /// `entries:list` is a POST that only reads: sent through `ingestClient` (retries, rate-limit pause).
     func queryLogs(_ input: LogsInput) async throws -> JSONValue {
-        let connection = try requireConnection()
-        var request = URLRequest(url: URL(string: "https://logging.googleapis.com/v2/entries:list")!)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let filter = Self.logFilter(input, now: now())
         let body: JSONValue = ["resourceNames": .array([.string("projects/\(input.project)")]), "filter": .string(filter),
                                "orderBy": "timestamp desc", "pageSize": .number(Double(min(max(input.limit ?? 200, 1), 1000)))]
-        request.httpBody = Data(body.jsonString().utf8)
-        let (data, _) = try await connection.send(request, service: "Cloud Logging")
-        let entries = try JSONValue.parse(data)["entries"]?.array ?? []
+        let entries = try await ingestClient.query("https://logging.googleapis.com/v2/entries:list", body: body)["entries"]?.array ?? []
         let bodyText = body.jsonString()
         return ["filter": .string(filter), "count": .number(Double(entries.count)), "entries": .array(entries.map(Self.entry)),
                 // The same request, to get the same entries yourself (raw), and the everyday command.

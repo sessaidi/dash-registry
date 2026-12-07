@@ -37,7 +37,7 @@ extension GCPIntegration {
     }
 
     func queryMetrics(_ input: MetricsInput) async throws -> JSONValue {
-        let connection = try requireConnection()
+        let client = try ingestClient
         let now = self.now()
         let type = Self.metricPresets[input.metric] ?? input.metric
         // Counters (CPU seconds, restarts) are turned into rates/deltas; gauges are averaged.
@@ -50,8 +50,7 @@ extension GCPIntegration {
             URLQueryItem(name: "aggregation.alignmentPeriod", value: "\(max(input.step ?? 300, 60))s"),
             URLQueryItem(name: "aggregation.perSeriesAligner", value: type.hasSuffix("restart_count") ? "ALIGN_DELTA" : cumulative ? "ALIGN_RATE" : "ALIGN_MEAN"),
         ]
-        let (data, _) = try await connection.send(URLRequest(url: components.url!), service: "Cloud Monitoring")
-        let series = try JSONValue.parse(data)["timeSeries"]?.array ?? []
+        let series = try await client.json(components.url!.absoluteString)["timeSeries"]?.array ?? []
         return ["metric": .string(type),
                 "command": .string("curl -s '\(components.url!.absoluteString)' -H \"Authorization: Bearer $(gcloud auth application-default print-access-token)\""),
                 "series": .array(series.prefix(30).map { item in
