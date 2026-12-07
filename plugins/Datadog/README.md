@@ -3,7 +3,7 @@
 Connects Dash to a Datadog site, read-only. Its fetchers store monitors, metrics, logs, events,
 incidents, dashboards, SLOs, hosts and catalog services in Dash, and Dashii reads them from there.
 Nothing here changes Datadog: every call is a GET, except the logs search, which is a POST that
-only reads. The Datadog Monitors feature adds a widget of the monitors in Alert, Warn or No Data,
+only reads; both go through the same client (retries, rate-limit pause), the key check too. The Datadog Monitors feature adds a widget of the monitors in Alert, Warn or No Data,
 and posts activity when a monitor starts alerting.
 
 | | |
