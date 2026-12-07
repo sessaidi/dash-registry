@@ -24,7 +24,7 @@ extension DockerContainer {
 /// What DashQL reads from the engine's stored answers: the events Dash fetched, one row each.
 extension DockerIntegration {
     var datasets: [QueryDataset] {
-        [QueryDataset(name: "docker_events", summary: "Docker engine events Dash fetched (data_fetch docker.events), newest first.",
+        tableDatasets + [QueryDataset(name: "docker_events", summary: "Docker engine events Dash fetched (data_fetch docker.events), newest first.",
                       fields: [.init("time", .date), .init("type"), .init("action"), .init("name", "string", "Container, image, volume or network"),
                                .init("image"), .init("exit_code", "string", "Exit code when a container died"),
                                .init("synced_at", .date, "When Dash fetched it"),

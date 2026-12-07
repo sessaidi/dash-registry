@@ -71,6 +71,7 @@ extension DockerIntegration {
         let syncedAt = now()
         host.synced.upsert([SyncedRecord(kind: resource.kind, scope: scope, key: key, value: ["input": input, "data": data], source: id, updatedAt: syncedAt)])
         if resource.queryShaped { expire(resource.kind, scope: scope, before: syncedAt.addingTimeInterval(-Self.queryRetention)) }
+        if Self.tableKinds.contains(resource.kind) { try? tableIngestor.syncTables() }
         return Self.receipt(stored: unchanged ? 0 : 1, unchanged: unchanged ? 1 : 0, keys: [resource.kind + "/" + key], syncedAt: syncedAt,
                             readWith: resource.readerName + " " + input.jsonString())
     }

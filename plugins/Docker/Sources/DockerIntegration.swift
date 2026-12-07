@@ -33,8 +33,13 @@ final class DockerIntegration: Integration {
     @ObservationIgnored var transport: (@Sendable (URLRequest) async throws -> (Data, HTTPURLResponse))?
     /// What's kept fetched while Dash runs (Settings › Docker).
     let schedule: IngestSchedule
+    /// Where `docker.store` (the container and image tables) lives; nil keeps it in memory (tests).
+    @ObservationIgnored let databaseFolder: URL?
+    /// The tables, once started.
+    @ObservationIgnored var database: IngestDatabase?
 
-    init(defaults: UserDefaults = DashStorage.defaults) {
+    init(defaults: UserDefaults = DashStorage.defaults, databaseFolder: URL? = nil) {
+        self.databaseFolder = databaseFolder
         schedule = IngestSchedule(prefix: "docker", defaults: defaults)
         schedule.items = syncItems
         schedule.blocked = { [weak self] in self?.syncBlocked }
@@ -73,11 +78,13 @@ final class DockerIntegration: Integration {
     }
 
     var exports: JSONValue {
-        ["socket": socketPath.map { .string($0) } ?? .null, "version": version.map { .string($0) } ?? .null]
+        let exports: JSONValue = ["socket": socketPath.map { .string($0) } ?? .null, "version": version.map { .string($0) } ?? .null]
+        return databaseExport.map { exports.merging(["database": $0]) } ?? exports
     }
 
     func start(host: any ExtensionContext) {
         self.host = host
+        openDatabase()
         Task { await verify() }
         schedule.start(host: host)
     }

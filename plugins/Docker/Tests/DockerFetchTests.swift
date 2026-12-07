@@ -1,6 +1,7 @@
 import DashKit
 import DashKitTesting
 import Foundation
+import SwiftData
 import Testing
 
 /// An engine that answers from a table by path (query left out) and records what it was asked.
@@ -154,6 +155,9 @@ struct DockerFetchTests {
         #expect(docker.schedule.status["containers"]?.fetched == 1)
         #expect(asked(engine).contains("/containers/json"), "\(asked(engine))")
         #expect(try await dash.runTool("docker_containers")?["items"]?.array?.isEmpty == false)
+        // What the schedule fetched is in Docker's own table too.
+        let rows = try #require(try docker.database?.context.fetch(FetchDescriptor<DockerContainerRow>()))
+        #expect(!rows.isEmpty && rows.allSatisfy { !$0.containerID.isEmpty && !$0.state.isEmpty })
     }
 
     /// What went to the engine besides the version check.
@@ -245,12 +249,12 @@ struct DockerFetchTests {
         #expect(docker.fetchers.map(\.name) == docker.resources.map(\.fetcherName))
         #expect(docker.fetchers.count == 20 && docker.fetchers.allSatisfy { $0.name.hasPrefix("docker.") })
         #expect(docker.verbs.allSatisfy { verb in docker.tools.contains { $0.name == verb.tool } })
-        #expect(docker.datasets.map(\.name) == ["docker_events"])
+        #expect(docker.datasets.map(\.name) == ["docker_images", "docker_events"])
     }
 
     @Test func eventsDatasetReadsStoredEvents() async throws {
         let (docker, dash, _) = try await hosted()
-        let events = try #require(docker.datasets.first)
+        let events = try #require(docker.datasets.first { $0.name == "docker_events" })
         #expect(try await events.rows(nil).isEmpty)
         _ = try await dash.fetch("docker.events")
         _ = try await dash.fetch("docker.events", ["since_minutes": 120])
