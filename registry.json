@@ -280,14 +280,14 @@
       "id": "pull-requests",
       "name": "Pull Requests",
       "kind": "feature",
-      "version": "1.19.0",
+      "version": "1.20.0",
       "plugin": {
-        "download": "dist/pull-requests-1.19.0.dashplugin.zip",
-        "minimumDashKit": "2.4.0",
+        "download": "dist/pull-requests-1.20.0.dashplugin.zip",
+        "minimumDashKit": "2.5.0",
         "provides": [
           "pull-requests"
         ],
-        "sha256": "1c869ae9d720f2a467b9a8cca6197d317d9212c2f1a5ef7d72c1cdda9e8f878e"
+        "sha256": "65646786e9423995f60b138f2ecccdc99ebc9d289c45a1de506c75c1b7487e48"
       },
       "description": "Open PRs on watched repos with automatic Claude reviews.",
       "icon": "arrow.triangle.pull",
