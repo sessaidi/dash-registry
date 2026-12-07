@@ -28,14 +28,14 @@
       "id": "agents",
       "name": "Agents",
       "kind": "feature",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "plugin": {
-        "download": "dist/agents-1.14.0.dashplugin.zip",
-        "minimumDashKit": "2.4.0",
+        "download": "dist/agents-1.15.0.dashplugin.zip",
+        "minimumDashKit": "2.5.0",
         "provides": [
           "agents"
         ],
-        "sha256": "7bfbde11c3a6547f591eaabd3ccfb186f58d875837cd3e4d4c5549b869abce1f"
+        "sha256": "37ac06beb04efd494043e27c7475be02aad036870b41146028a206e79e96c98b"
       },
       "description": "Claude Code agents that work on Jira tickets with extreme TDD in their own git worktrees, then open a draft PR.",
       "icon": "hammer",
