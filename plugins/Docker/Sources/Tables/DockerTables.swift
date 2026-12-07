@@ -50,9 +50,8 @@ final class DockerImageRow: IngestRow {
 
 /// Docker's own database (`docker.store`): typed tables of what its fetchers stored, which
 /// widgets read directly and DashQL queries (`docker_images`; `containers` is the Containers
-/// feature's, read live). Docker
-/// stores its answers itself (`DockerStore`), in Ingestor's shape: the tables mirror them and are
-/// rebuilt from them when the file is made again.
+/// feature's, read live). The fetch cache stays the source of truth: the tables mirror it and are
+/// rebuilt from it when the file is made again.
 extension DockerIntegration {
     /// For features that read the tables (`IngestDatabase.reading`); absent while they're only in memory.
     var databaseExport: JSONValue? {
@@ -61,24 +60,16 @@ extension DockerIntegration {
                 "schema": .number(Double(DockerSchema.version))]
     }
 
-    /// The stored kinds the tables come from, as Ingestor resources (only their kind and freshness matter here).
-    private func tableSource(_ what: String) -> [IngestResource] {
-        resources.filter { $0.what == what }.map { resource in
-            IngestResource(kind: resource.kind, fetcher: resource.fetcherName, reader: resource.readerName, summary: resource.summary,
-                           maxAge: resource.freshFor) { _ in .null }
-        }
-    }
-
     var ingestTables: [IngestTable] {
         [
-            IngestTable(DockerContainerRow.self, from: tableSource("containers"), id: "id") { row, item in
+            IngestTable(DockerContainerRow.self, from: ingestResources.filter { $0.kind == "docker.containers" }, id: "id") { row, item in
                 row.containerID = item.string("id")
                 row.name = item.string("name")
                 row.image = item.string("image")
                 row.state = item.string("state")
                 row.status = item.string("status")
             },
-            IngestTable(DockerImageRow.self, from: tableSource("images"), id: "id") { row, item in
+            IngestTable(DockerImageRow.self, from: ingestResources.filter { $0.kind == "docker.images" }, id: "id") { row, item in
                 row.imageID = item.string("id")
                 row.tags = item.strings("tags")
                 row.dangling = item.bool("dangling")
@@ -88,23 +79,11 @@ extension DockerIntegration {
         ]
     }
 
-    /// The kinds that fill a table: a fetch of one of them updates the tables.
-    static let tableKinds: Set<String> = ["docker.containers", "docker.images"]
-
-    /// Reads Docker's stored answers into the tables (it doesn't fetch: `DockerStore` does).
-    var tableIngestor: Ingestor {
-        var ingestor = Ingestor(source: id, scope: storeScope, store: host?.synced, maxAge: .seconds(60), notStarted: "Docker isn't started.")
-        ingestor.clock = { [weak self] in self?.now() ?? .now }
-        ingestor.database = database
-        ingestor.tables = ingestTables
-        return ingestor
-    }
-
-    /// Opens `docker.store` (made again, then rebuilt from the stored answers, when it can't be opened).
+    /// Opens `docker.store` (made again, then rebuilt from the cache, when it can't be opened).
     func openDatabase() {
         do {
             database = try IngestDatabase(name: DockerSchema.name, models: DockerSchema.models, folder: databaseFolder, inMemory: databaseFolder == nil)
-            try tableIngestor.syncTables()
+            try ingestor.syncTables()
         } catch {
             database = nil
         }

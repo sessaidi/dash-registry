@@ -95,7 +95,7 @@ final class DockerIntegration: Integration {
 
     /// GET /version on the current socket.
     func verify() async {
-        guard let connection else {
+        guard connection != nil else {
             version = nil
             error = nil
             return
@@ -103,7 +103,7 @@ final class DockerIntegration: Integration {
         checking = true
         defer { checking = false }
         do {
-            let info = try await connection.get("/version", service: "Docker")
+            let info = try await ingestClient.json("/version")
             version = info["Version"]?.string ?? "unknown"
             error = nil
         } catch {

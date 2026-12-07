@@ -1,5 +1,6 @@
 import DashKit
 import Foundation
+import Ingestor
 
 /// The engine's answers shaped like the docker CLI's (stats, images, events…), and the changes
 /// the user can make: pause, kill, remove, exec, pull, prune.
@@ -148,7 +149,9 @@ extension DockerIntegration {
 
     // MARK: Engine calls
 
+    /// A GET goes through `ingestClient` (retries); anything else is one of Docker's actions, sent once.
     func raw(_ path: String, method: String = "GET", body: JSONValue? = nil, timeout: TimeInterval? = nil) async throws -> Data {
+        if method == "GET", body == nil { return try await ingestClient.data(path, timeout: timeout) }
         let connection = try requireConnection()
         guard let url = connection.url(path) else { throw ToolError("Bad path \(path)") }
         var request = try HTTP.request(url, method: method, body: body)
