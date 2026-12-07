@@ -112,13 +112,14 @@ final class DatadogIntegration: Integration {
 
     /// Checks the API key (`/api/v1/validate`), then reads who the application key belongs to.
     func verify() async {
-        guard let connection else { lastError = nil; return }
+        guard connection != nil else { lastError = nil; return }
         do {
-            guard try await connection.get("/api/v1/validate", service: name)["valid"] == true else {
+            let client = try ingestClient
+            guard try await client.json("/api/v1/validate")["valid"] == true else {
                 lastError = "Datadog rejected the API key."
                 return
             }
-            let user = try? await connection.get("/api/v2/current_user", service: name)
+            let user = try? await client.json("/api/v2/current_user")
             account = user?["data"]?["attributes"]?["handle"]?.string ?? user?["data"]?["attributes"]?["email"]?.string ?? site
             lastError = nil
         } catch {
@@ -140,15 +141,12 @@ final class DatadogIntegration: Integration {
         try await ingestClient.json(Self.path(path, query))
     }
 
-    /// Logs search is a POST but only reads; it's the one POST this integration sends.
+    /// Logs search is a POST but only reads; it's the one POST this integration sends, through
+    /// `ingestClient` like its GETs (retries, rate-limit pause).
     func searchLogs(query: String, from: String, to: String, limit: Int) async throws -> JSONValue {
-        let connection = try requireConnection()
-        guard let url = connection.url("/api/v2/logs/events/search") else { throw ToolError("Bad Datadog URL.") }
         let body: JSONValue = ["filter": ["query": .string(query), "from": .string(from), "to": .string(to)],
                                "page": ["limit": .number(Double(limit))], "sort": "-timestamp"]
-        let request = try HTTP.request(url, method: "POST", body: body, headers: ["Content-Type": "application/json"])
-        let (data, _) = try await connection.send(request, service: name)
-        return data.isEmpty ? .null : try JSONValue.parse(data)
+        return try await ingestClient.query("/api/v2/logs/events/search", body: body)
     }
 
     static func path(_ path: String, _ query: [String: String?]) -> String {
