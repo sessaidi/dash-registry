@@ -1,11 +1,11 @@
 import DashKit
 import Foundation
 
-/// What DashQL reads from AWS's stored answers: the CloudWatch Logs events Dash fetched, one row
-/// each, with their group and freshness.
+/// What DashQL reads from AWS's stored answers: AWS's tables (functions, clusters, log groups),
+/// and the CloudWatch Logs events Dash fetched, one row each, with their group and freshness.
 extension AWSIntegration {
     var datasets: [QueryDataset] {
-        [
+        tableDatasets + [
             QueryDataset(name: "aws_logs", summary: "CloudWatch Logs events Dash fetched (data_fetch aws.logs), newest first.",
                          fields: [.init("timestamp", .date), .init("group"), .init("stream"), .init("message"),
                                   .init("synced_at", .date, "When Dash fetched it"),

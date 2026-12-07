@@ -165,6 +165,10 @@ extension AWSPluginTests {
             #expect(schedule.status["lambda"]?.fetched == 1 && schedule.status["eks"]?.error == nil)
             #expect(try await dash.runTool("aws_lambda_functions")?["items"]?[0]?["name"] == "billing-api")
             #expect(schedule.due.isEmpty)
+            // What the schedule fetched is in AWS's own tables too.
+            let functions = try await #require(aws.datasets.first { $0.name == "aws_lambda_functions" }).rows(nil)
+            #expect(functions.map { $0["name"] } == ["billing-api"] && functions[0]["stale"] == false)
+            #expect(aws.database?.count(AWSFunction.self) == 1 && aws.database?.count(AWSCluster.self) == 0)
         }
 
         @Test func noToolDashiiGetsCallsAWS() async throws {
@@ -183,12 +187,12 @@ extension AWSPluginTests {
             let fetchers = aws.fetchers.map(\.name)
             #expect(fetchers == ["aws.log_groups", "aws.logs", "aws.lambda_functions", "aws.eks_clusters", "aws.api"])
             #expect(aws.verbs.allSatisfy { verb in aws.tools.contains { $0.name == verb.tool } })
-            #expect(aws.datasets.map(\.name) == ["aws_logs"])
+            #expect(aws.datasets.map(\.name) == ["aws_lambda_functions", "aws_eks_clusters", "aws_log_groups", "aws_logs"])
         }
 
         @Test func logsDatasetReadsStoredEvents() async throws {
             let (aws, dash) = try await hosted(["Logs_20140328.FilterLogEvents": Self.events])
-            let logs = try #require(aws.datasets.first)
+            let logs = try #require(aws.datasets.first { $0.name == "aws_logs" })
             #expect(try await logs.rows(nil).isEmpty)
             _ = try await dash.fetch("aws.logs", ["group": "/aws/lambda/billing-api"])
             _ = try await dash.fetch("aws.logs", ["group": "/aws/lambda/billing-api", "minutes": 120])

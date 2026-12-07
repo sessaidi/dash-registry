@@ -41,11 +41,16 @@ final class AWSIntegration: Integration {
     let schedule: IngestSchedule
 
     @ObservationIgnored let provider: AWSCredentialsProvider
+    /// Where `aws.store` (the function, cluster and log group tables) lives; nil keeps it in memory (tests).
+    @ObservationIgnored let databaseFolder: URL?
+    /// The tables, once started.
+    @ObservationIgnored var database: IngestDatabase?
 
     /// Everything but the defaults exists for tests; the app reads ~/.aws and uses the shared session.
     init(defaults: UserDefaults = DashStorage.defaults, environment: [String: String] = ShellEnvironment.current,
-         provider: AWSCredentialsProvider = AWSCredentialsProvider(), session: URLSession? = nil) {
+         provider: AWSCredentialsProvider = AWSCredentialsProvider(), session: URLSession? = nil, databaseFolder: URL? = nil) {
         self.defaults = defaults
+        self.databaseFolder = databaseFolder
         self.provider = provider
         self.session = session
         profileName = defaults.string(forKey: Self.profileKey) ?? environment["AWS_PROFILE"] ?? "default"
@@ -76,8 +81,12 @@ final class AWSIntegration: Integration {
         }, session: session)
     }
 
+    /// Where features find AWS's tables, once they're in a file.
+    var exports: JSONValue { databaseExport.map { ["database": $0] } ?? [:] }
+
     func start(host: any ExtensionContext) {
         self.host = host
+        openDatabase()
         loading = Task { await reload() }
         schedule.start(host: host)
     }

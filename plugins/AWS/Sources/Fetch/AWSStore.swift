@@ -17,6 +17,8 @@ extension AWSIntegration {
         var ingestor = Ingestor(source: id, scope: storeScope, store: host?.synced, maxAge: .seconds(5 * 60), notStarted: "AWS isn't started.")
         ingestor.clock = { [weak self] in self?.now() ?? .now }
         ingestor.validate = { input in if input["url"] != nil { _ = try Self.apiRequest(input) } }
+        ingestor.database = database
+        ingestor.tables = ingestTables
         return ingestor
     }
 
