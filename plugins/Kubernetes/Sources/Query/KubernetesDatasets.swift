@@ -8,7 +8,7 @@ extension KubernetesIntegration {
     var datasets: [QueryDataset] {
         let freshness = [QueryDataset.Field("context", .string, "Kubeconfig context"), QueryDataset.Field("synced_at", .date, "When Dash fetched it"),
                          QueryDataset.Field("stale", .bool, "Older than its freshness window: fetch again for current data")]
-        return [
+        return tableDatasets + [
             QueryDataset(name: "k8s_events", summary: "Kubernetes events Dash fetched on the current context (data_fetch k8s.events), newest first.",
                          fields: [.init("namespace"), .init("object"), .init("type"), .init("reason"), .init("message"), .init("count", .number),
                                   .init("lastSeen", .date)] + freshness) { [weak self] _ in

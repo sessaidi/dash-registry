@@ -1,6 +1,7 @@
 import DashKit
 import DashKitTesting
 import Foundation
+import SwiftData
 import Testing
 
 /// Fetch, then read: each fetcher calls the cluster and stores a sanitized answer with a receipt;
@@ -193,6 +194,11 @@ struct KubernetesFetchTests {
         #expect(k8s.schedule.status["pods"]?.fetched == 1)
         #expect(StubProtocol.requests(stub).contains { $0.url?.path == Self.ns + "/pods" })
         #expect(try await dash.runTool("k8s_list_pods")?["fetched"] != false)
+        // What the schedule fetched is in Kubernetes' own table too, one row per pod.
+        let rows = try #require(try k8s.database?.context.fetch(FetchDescriptor<KubernetesPodRow>()))
+        #expect(!rows.isEmpty && rows.allSatisfy { $0.namespace == "team-a" && !$0.name.isEmpty })
+        let listed = try await #require(k8s.datasets.first { $0.name == "k8s_pods" }).rows(nil)
+        #expect(listed.count == rows.count && listed.first?["stale"] == false && listed.first?["context"] != .null)
     }
 
     @Test func recordsArePerContext() async throws {
@@ -245,7 +251,7 @@ struct KubernetesFetchTests {
         // Every verb names a tool; only rollout restart names a write (DashQL only runs the caller's tools).
         #expect(k8s.verbs.allSatisfy { verb in tools.contains { $0.name == verb.tool } })
         #expect(k8s.verbs.filter { !forDashii.contains($0.tool) }.map(\.tool) == ["k8s_rollout_restart"])
-        #expect(k8s.datasets.map(\.name) == ["k8s_events", "k8s_objects"])
+        #expect(k8s.datasets.map(\.name) == ["k8s_pods", "k8s_namespaces", "k8s_events", "k8s_objects"])
     }
 
     @Test func datasetsReadStoredAnswers() async throws {

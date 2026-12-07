@@ -55,9 +55,15 @@ final class KubernetesIntegration: Integration {
     @ObservationIgnored var googleConnection: @MainActor @Sendable () -> IntegrationConnection?
     /// What's kept fetched while Dash runs (Settings › Kubernetes).
     let schedule: IngestSchedule
+    /// Where `kubernetes.store` (the pod, event and namespace tables) lives; nil keeps it in memory (tests).
+    @ObservationIgnored let databaseFolder: URL?
+    /// The tables, once started.
+    @ObservationIgnored var database: IngestDatabase?
 
-    init(configURL: URL = KubeConfig.defaultPath(), defaults: UserDefaults = DashStorage.defaults, sessionConfiguration: URLSessionConfiguration = .ephemeral) {
+    init(configURL: URL = KubeConfig.defaultPath(), defaults: UserDefaults = DashStorage.defaults, sessionConfiguration: URLSessionConfiguration = .ephemeral,
+         databaseFolder: URL? = nil) {
         self.configURL = configURL
+        self.databaseFolder = databaseFolder
         self.defaults = defaults
         self.sessionConfiguration = sessionConfiguration
         selectedContext = defaults.string(forKey: "kubernetes.context") ?? ""
@@ -153,12 +159,13 @@ final class KubernetesIntegration: Integration {
     }
 
     var exports: JSONValue {
-        [
+        let exports: JSONValue = [
             "contexts": .array(contextNames.map(JSONValue.string)),
             "currentContext": activeContext.map(JSONValue.string) ?? .null,
             "namespace": .string(namespace),
             "server": resolved.map { .string($0.server.absoluteString) } ?? .null,
         ]
+        return databaseExport.map { exports.merging(["database": $0]) } ?? exports
     }
 
     nonisolated static func readToken(_ path: String) throws -> String {
@@ -205,6 +212,7 @@ final class KubernetesIntegration: Integration {
 
     func start(host: any ExtensionContext) {
         self.host = host
+        openDatabase()
         Task { await verify() }
         schedule.start(host: host)
     }
