@@ -2,6 +2,7 @@ import DashKit
 import DashKitTesting
 import Foundation
 import Ingestor
+import SwiftData
 import Testing
 
 /// Fetch, then read: each fetcher calls Google Cloud and stores a sanitized answer with a receipt;
@@ -231,6 +232,10 @@ extension GCPPluginTests {
         await schedule.runDue()
         #expect(schedule.status["builds"]?.fetched == 1 && schedule.status["errors"]?.error == nil)
         #expect(try await dash.runTool("gcp_cloud_builds", Self.project)?["items"]?[0]?["id"] == "b1")
+        // What the schedule fetched is in Google Cloud's own tables too, builds per project.
+        let builds = try #require(try gcp.database?.context.fetch(FetchDescriptor<GCPBuild>()))
+        #expect(builds.count == 1 && builds[0].project == "acme-dev" && builds[0].status == "FAILURE")
+        #expect(try await #require(gcp.datasets.first { $0.name == "gcp_projects" }).rows(nil).map { $0["projectId"] } == ["acme-dev"])
 
         let unset = GCPIntegration(credentialsPath: "/nonexistent/key.json", session: StubProtocol.session(table([:])), defaults: UserDefaults(suiteName: "GCPSchedule.\(UUID().uuidString)")!)
         let other = try TestHost([unset])
@@ -280,7 +285,7 @@ extension GCPPluginTests {
         let fetchers = gcp.fetchers.map(\.name)
         #expect(fetchers.count == gcp.resources.count && fetchers.allSatisfy { $0.hasPrefix("gcp.") } && Set(fetchers).count == fetchers.count)
         #expect(gcp.verbs.allSatisfy { verb in tools.contains { $0.name == verb.tool } })
-        #expect(gcp.datasets.map(\.name) == ["gcp_logs", "gcp_errors", "gcp_builds"])
+        #expect(gcp.datasets.map(\.name) == ["gcp_projects", "gcp_run_services", "gcp_clusters", "gcp_logs", "gcp_errors", "gcp_builds"])
     }
 
     @MainActor

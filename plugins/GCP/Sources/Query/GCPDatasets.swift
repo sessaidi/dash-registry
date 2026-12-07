@@ -9,7 +9,7 @@ extension GCPIntegration {
         let freshness = [QueryDataset.Field("project", .string, "The project it was fetched from"), QueryDataset.Field("synced_at", .date, "When Dash fetched it"),
                          QueryDataset.Field("stale", .bool, "Older than its freshness window: fetch again for current data")]
         let newestFirst: (String) -> ([JSONValue]) -> [JSONValue] = { field in { $0.sorted { ($0[field]?.string ?? "") > ($1[field]?.string ?? "") } } }
-        return [
+        return tableDatasets + [
             QueryDataset(name: "gcp_logs", summary: "Cloud Logging entries Dash fetched (data_fetch gcp.logs), newest first.",
                          fields: [.init("timestamp", .date), .init("severity"), .init("pod"), .init("container"), .init("resource"), .init("log"), .init("message")] + freshness) { [weak self] _ in
                 newestFirst("timestamp")(self?.storedRows("logs") { $0["entries"]?.array ?? [] } ?? [])

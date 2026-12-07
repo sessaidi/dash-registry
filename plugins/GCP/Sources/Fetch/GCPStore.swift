@@ -40,6 +40,8 @@ extension GCPIntegration {
             if isAPI { _ = try Self.apiURL(input) }
         }
         do { ingestor.client = try ingestClient } catch { ingestor.notConnected = error.localizedDescription }
+        ingestor.database = database
+        ingestor.tables = ingestTables
         return ingestor
     }
 

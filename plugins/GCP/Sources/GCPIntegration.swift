@@ -46,9 +46,14 @@ final class GCPIntegration: Integration {
     @ObservationIgnored private(set) weak var host: (any ExtensionContext)?
     /// The clock for freshness and relative windows (tests move it).
     @ObservationIgnored var now: @MainActor () -> Date = { .now }
+    /// Where `gcp.store` (the project, build, error, Cloud Run and GKE tables) lives; nil keeps it in memory (tests).
+    @ObservationIgnored let databaseFolder: URL?
+    /// The tables, once started.
+    @ObservationIgnored var database: IngestDatabase?
 
-    init(credentialsPath: String? = nil, session: URLSession? = nil, defaults: UserDefaults = DashStorage.defaults) {
+    init(credentialsPath: String? = nil, session: URLSession? = nil, defaults: UserDefaults = DashStorage.defaults, databaseFolder: URL? = nil) {
         self.session = session
+        self.databaseFolder = databaseFolder
         self.defaults = defaults
         self.credentialsPath = credentialsPath ?? PreferenceStore(prefix: "gcp").string("credentials") ?? ""
         projectsText = defaults.string(forKey: Self.projectsKey) ?? ""
@@ -82,7 +87,8 @@ final class GCPIntegration: Integration {
     }
 
     var exports: JSONValue {
-        ["account": account.map(JSONValue.string) ?? .null, "credentialsFile": .string(credentialsFile.path)]
+        let exports: JSONValue = ["account": account.map(JSONValue.string) ?? .null, "credentialsFile": .string(credentialsFile.path)]
+        return databaseExport.map { exports.merging(["database": $0]) } ?? exports
     }
 
     var credentialsFile: URL {
@@ -103,6 +109,7 @@ final class GCPIntegration: Integration {
 
     func start(host: any ExtensionContext) {
         self.host = host
+        openDatabase()
         schedule.start(host: host)
         Task { await verify() }
     }
