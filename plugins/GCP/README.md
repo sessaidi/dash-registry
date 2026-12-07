@@ -49,7 +49,8 @@ Dashii and agents never call Google Cloud. They read what Dash has stored. When 
 stale, they ask the integration to fetch it with `data_fetch`, then read it again. Each fetcher
 calls Google Cloud (up to three tries on a dropped connection, a timeout or a server error; the
 last ETag sent; a pause for a minute after a 429, or until the reset time when an answer says
-the limit is used up), following `nextPageToken` for up to ten pages, and stores a sanitized answer (at most 200 KB) in Dash's database, per
+the limit is used up; log searches and IAM policies, which are POSTs that only read, too), following
+`nextPageToken` for up to ten pages, and stores a sanitized answer (at most 200 KB) in Dash's database, per
 credentials file, then returns a receipt: `{stored, unchanged, keys, synced_at, read_with}`. Each
 reader has the old tool's name and input. It returns the stored answer with `synced_at`, `stale`
 and `refresh` (the `data_fetch` call that refreshes it). If nothing is stored yet, it returns
