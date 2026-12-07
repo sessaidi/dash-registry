@@ -149,15 +149,15 @@
       "id": "docker",
       "name": "Docker",
       "kind": "integration",
-      "version": "1.8.0",
+      "version": "1.9.0",
       "plugin": {
-        "download": "dist/docker-1.8.0.dashplugin.zip",
-        "minimumDashKit": "2.4.0",
+        "download": "dist/docker-1.9.0.dashplugin.zip",
+        "minimumDashKit": "2.5.0",
         "provides": [
           "docker",
           "docker-containers"
         ],
-        "sha256": "d2f3181364c1d93e61aa04f5ed8aaea4f64189416503fb8ce3b992bc1d047fec"
+        "sha256": "172ca45bddf8fc829cc3a6f9a14176bd6a46a08ec78268005392dd7a3ebff4cf"
       },
       "description": "Local Docker containers through the Engine API socket, with a Containers widget and crash alerts.",
       "icon": "shippingbox",
