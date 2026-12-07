@@ -98,13 +98,16 @@ publishes its database with the schema this plugin was built with (GitHub 1.10.0
 The sheet's **Reviews** tab shows the PR's conversation from GitHub: threads on the code (open
 first, resolved on request), general comments and reviews. From there you reply to a thread,
 resolve or unresolve it, comment, and approve, request changes or comment as a review (started
-from your Review with Dashii notes). Each send asks you to confirm: it posts on GitHub as you.
+from your Review with Dashii notes). Each send asks you to confirm: it posts on GitHub as you,
+as one of GitHub's actions (`github.pull.comment`, `github.review.reply`, `github.thread.resolve`,
+`github.review.submit`), so it shows in Settings › Automation › Actions with Undo where GitHub
+allows it. Merging runs `github.pull.merge` the same way. These need GitHub 1.14 or later.
 
 **Improve with Dashii** under any of these suggests clearer wording, checked against the diff and
 the thread, with notes on what changed or what looks wrong. You use it or not, and you send it.
 
-None of this is a Dashii tool or a widget action: Dashii and agents can't reply, resolve, approve
-or request changes. The GitHub token needs **Pull requests: Read and write** (the token link in
+None of this is a Dashii tool or a widget action: Dashii and agents can only propose these actions,
+and a proposal waits for your approval in Settings › Automation › Actions. The GitHub token needs **Pull requests: Read and write** (the token link in
 Settings › GitHub asks for it).
 
 ## Fetch, then read
