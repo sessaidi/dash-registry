@@ -57,8 +57,21 @@ Answers to queries are kept for a day.
 | `datadog.api` | `datadog_api_read` | Any `/api/` path, GET only (no full URLs, no `..`) | 5 min |
 
 Relative windows (`minutes`, `now-15m`) count from the fetch. Answers over 60,000 characters are
-cut. DashQL datasets: `datadog_logs` and `datadog_events`, the fetched rows with the fetch's
-`query`, `synced_at` and `stale`; `monitors` is the Monitors feature's, what the schedule last stored.
+cut. DashQL datasets: `datadog_monitors`, `datadog_incidents` and `datadog_slos` (from the tables
+below), `datadog_logs` and `datadog_events` (the fetched rows with the fetch's `query`), each with
+`synced_at` and `stale`; `monitors` is the Monitors feature's, what the schedule last stored.
+
+## Tables
+
+Datadog keeps typed tables of what its fetchers stored, in its own file
+(`~/Library/Application Support/Dash/Ingest/datadog.store`), per site. They mirror the fetch cache and are
+rebuilt from it when the file is made again.
+
+| Table | Filled by | One row per |
+|---|---|---|
+| `DatadogMonitorRow` | `datadog.monitors` (any search) | Monitor: name, status, type, tags, last triggered. One that left the search keeps its last copy until that answer expires |
+| `DatadogIncident` | `datadog.incidents` | Incident: number, title, severity, state, created, resolved |
+| `DatadogSLO` | `datadog.slos` | SLO: name, type, first target and timeframe, tags |
 
 ## Widget
 
