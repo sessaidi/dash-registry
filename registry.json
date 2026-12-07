@@ -128,14 +128,14 @@
       "id": "datadog",
       "name": "Datadog",
       "kind": "integration",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "plugin": {
-        "download": "dist/datadog-1.6.0.dashplugin.zip",
+        "download": "dist/datadog-1.7.0.dashplugin.zip",
         "minimumDashKit": "2.4.0",
         "provides": [
           "datadog"
         ],
-        "sha256": "ce54f8e3f1c5ea35ac652159ea206670b68636833bd27940e36643c8f4e5300a"
+        "sha256": "84e75208c91c32b255440edc46859f0d152d4ce5a10054d2d43922cdf3fd9bf8"
       },
       "description": "Your Datadog site, read-only: monitors, metrics, logs, events, incidents, dashboards, SLOs, hosts and services, plus a monitors widget.",
       "icon": "dog",
