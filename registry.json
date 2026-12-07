@@ -192,14 +192,14 @@
       "id": "github",
       "name": "GitHub",
       "kind": "integration",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "plugin": {
-        "download": "dist/github-1.14.0.dashplugin.zip",
+        "download": "dist/github-1.15.0.dashplugin.zip",
         "minimumDashKit": "2.5.0",
         "provides": [
           "github"
         ],
-        "sha256": "5f5a0cab45bbf2e6337b0ae3ecb1193e0596a8b03cd2cf049348388e692729c6"
+        "sha256": "2c8e549c0e9049b852de764f1d4e00181137d2f63c45535aa25103224b4c1c0c"
       },
       "description": "GitHub account, API URL and the repositories you watch.",
       "icon": "chevron.left.forwardslash.chevron.right",
