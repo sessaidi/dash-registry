@@ -29,17 +29,9 @@ extension DockerIntegration {
                 ], required: ["id", "action"], requiresApproval: true, writesRemotely: true
             ) { [weak self] input in
                 guard let self else { return .null }
-                guard let id = input["id"]?.string else { throw ToolError("Missing id") }
-                guard let action = input["action"]?.string, ["start", "stop", "restart"].contains(action) else {
-                    throw ToolError("action must be start, stop or restart")
-                }
-                let connection = try requireConnection()
-                guard let url = connection.url(try Self.containerPath(id, action)) else { throw ToolError("Bad id") }
-                noteAction(on: id)
-                let (_, response) = try await connection.send(try HTTP.request(url, method: "POST"), service: "Docker")
-                host?.emit("docker.container.\(action)", from: self, title: "Ran \(action) on container \(id)")
-                return ["ok": true, "id": .string(id), "action": .string(action),
-                        "note": response.statusCode == 304 ? "Container was already in that state." : nil]
+                let action = input["action"]?.string ?? ""
+                guard ["start", "stop", "restart"].contains(action) else { throw ToolError("action must be start, stop or restart") }
+                return try await performAction("docker.container.\(action)", ["id": input["id"] ?? .null])
             },
         ] + changeTools
     }

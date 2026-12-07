@@ -161,7 +161,7 @@ extension DockerIntegration {
         return data.isEmpty ? .null : try JSONValue.parse(data)
     }
 
-    // MARK: Changes (the user's: asked first, never given to Dashii or agents)
+    // MARK: Changes (the user's: asked first, never given to Dashii or agents; run as Docker's actions)
 
     var changeTools: [DashiiTool] {
         let idProperty = Self.idProperty
@@ -173,17 +173,11 @@ extension DockerIntegration {
                 required: ["id", "action"], requiresApproval: true, writesRemotely: true
             ) { [weak self] input in
                 guard let self else { return .null }
-                let id = try Self.id(input)
-                guard let action = input["action"]?.string, ["pause", "unpause", "kill"].contains(action) else { throw ToolError("action must be pause, unpause or kill") }
-                var path = try Self.containerPath(id, action)
-                if action == "kill", let signal = input["signal"]?.string {
-                    guard signal.allSatisfy({ $0.isLetter || $0.isNumber }) else { throw ToolError("Invalid signal \(signal)") }
-                    path += "?signal=\(signal)"
-                }
-                noteAction(on: id)
-                _ = try await raw(path, method: "POST")
-                host?.emit("docker.container.\(action)", from: self, title: "Ran \(action) on container \(id)")
-                return ["ok": true, "id": .string(id), "action": .string(action)]
+                let action = input["action"]?.string ?? ""
+                guard ["pause", "unpause", "kill"].contains(action) else { throw ToolError("action must be pause, unpause or kill") }
+                var forwarded: JSONValue = ["id": input["id"] ?? .null]
+                if action == "kill", let signal = input["signal"] { forwarded = forwarded.merging(["signal": signal]) }
+                return try await performAction("docker.container.\(action)", forwarded)
             },
             DashiiTool(
                 name: "docker_remove_container", description: "Remove a stopped container (docker rm). With force, a running one too; with volumes, its anonymous volumes as well.",
@@ -192,12 +186,7 @@ extension DockerIntegration {
                 required: ["id"], requiresApproval: true, writesRemotely: true
             ) { [weak self] input in
                 guard let self else { return .null }
-                let id = try Self.id(input)
-                let path = try Self.containerPath(id, "").dropLast() + "?force=\(input["force"]?.bool == true ? 1 : 0)&v=\(input["volumes"]?.bool == true ? 1 : 0)"
-                noteAction(on: id)
-                _ = try await raw(String(path), method: "DELETE")
-                host?.emit("docker.container.removed", from: self, title: "Removed container \(id)")
-                return ["ok": true, "removed": .string(id)]
+                return try await performAction("docker.container.remove", input)
             },
             DashiiTool(
                 name: "docker_exec", description: "Run a command inside a running container (docker exec, no TTY) and return its output and exit code. Times out after 60 seconds.",
@@ -206,34 +195,14 @@ extension DockerIntegration {
                 required: ["id", "command"], requiresApproval: true, writesRemotely: true
             ) { [weak self] input in
                 guard let self else { return .null }
-                let id = try Self.id(input)
-                let command = input["command"]?.array?.compactMap(\.string) ?? []
-                guard !command.isEmpty else { throw ToolError("Missing command") }
-                var body: [String: JSONValue] = ["Cmd": .array(command.map { .string($0) }), "AttachStdout": true, "AttachStderr": true, "Tty": false]
-                if let workdir = input["workdir"]?.string { body["WorkingDir"] = .string(workdir) }
-                if let user = input["user"]?.string { body["User"] = .string(user) }
-                let created = try await json(try Self.containerPath(id, "exec"), method: "POST", body: .object(body))
-                guard let execID = created["Id"]?.string else { throw ToolError("Docker did not create the exec.") }
-                let output = try await raw(try Self.objectPath("exec", execID, "start"), method: "POST", body: ["Detach": false, "Tty": false], timeout: 60)
-                let result = try await json(try Self.objectPath("exec", execID))
-                let (text, truncated) = DockerLogs.truncate(DockerLogs.text(output, markStderr: true))
-                host?.emit("docker.container.exec", from: self, title: "Ran \(command.joined(separator: " ")) in \(id)")
-                return ["exit_code": result["ExitCode"] ?? .null, "output": .string(text), "truncated": .bool(truncated)]
+                return try await performAction("docker.container.exec", input)
             },
             DashiiTool(
                 name: "docker_image_pull", description: "Pull an image from its registry (docker pull). Waits up to 10 minutes.",
                 properties: ["image": JSONSchema.string("e.g. postgres:16 or ghcr.io/org/app:1.2. Without a tag, latest.")], required: ["image"], requiresApproval: true, writesRemotely: true
             ) { [weak self] input in
                 guard let self else { return .null }
-                guard let image = input["image"]?.string, !image.isEmpty else { throw ToolError("Missing image") }
-                _ = try Self.objectPath("images", image)
-                let encoded = image.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? image
-                let tagged = image.split(separator: "/").last?.contains(":") == true || image.contains("@")
-                let data = try await raw("/images/create?fromImage=\(encoded)" + (tagged ? "" : "&tag=latest"), method: "POST", timeout: 600)
-                let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").compactMap { try? JSONValue.parse(Data($0.utf8)) }
-                if let failure = lines.first(where: { $0["error"] != nil }) { throw ToolError(failure["error"]?.string ?? "Pull failed") }
-                host?.emit("docker.image.pulled", from: self, title: "Pulled \(image)")
-                return ["ok": true, "image": .string(image), "status": lines.last?["status"] ?? .null]
+                return try await performAction("docker.image.pull", input)
             },
             DashiiTool(
                 name: "docker_prune", description: "Free space: remove stopped containers, dangling images, unused networks or build cache (docker … prune). Volumes are never pruned.",
@@ -241,12 +210,7 @@ extension DockerIntegration {
                 required: ["what"], requiresApproval: true, writesRemotely: true
             ) { [weak self] input in
                 guard let self else { return .null }
-                let paths = ["containers": "/containers/prune", "images": "/images/prune", "networks": "/networks/prune", "build_cache": "/build/prune"]
-                guard let what = input["what"]?.string, let path = paths[what] else { throw ToolError("what must be containers, images, networks or build_cache") }
-                let result = try await json(path, method: "POST", timeout: 300)
-                let removed = (result["ContainersDeleted"] ?? result["ImagesDeleted"] ?? result["NetworksDeleted"] ?? result["CachesDeleted"])?.array?.count ?? 0
-                host?.emit("docker.pruned", from: self, title: "Pruned Docker \(what.replacingOccurrences(of: "_", with: " "))")
-                return ["removed": .number(Double(removed)), "space_reclaimed": .string(Self.bytes(result["SpaceReclaimed"]?.double ?? 0))]
+                return try await performAction("docker.system.prune", input)
             },
         ]
     }

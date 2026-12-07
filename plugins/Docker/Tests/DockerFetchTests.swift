@@ -119,6 +119,29 @@ struct DockerFetchTests {
         return (docker, dash, engine)
     }
 
+    @Test func changesAreDockersActions() async throws {
+        let engine = StubEngine(["/containers/web/stop": "", "/containers/web/start": "", "/images/prune": #"{"ImagesDeleted":[{}],"SpaceReclaimed":2048}"#])
+        let docker = DockerIntegration(defaults: UserDefaults(suiteName: "docker-tests-\(UUID().uuidString)")!)
+        docker.transport = engine.transport
+        let dash = try TestHost([docker])
+        dash.start([docker])
+        docker.schedule.stop()
+        #expect(docker.executors.count == 10 && docker.executors.allSatisfy { $0.id.hasPrefix("docker.") && $0.effect == .remoteWrite })
+
+        // The user's command runs at once, with a record and Undo.
+        _ = try await dash.runTool("docker_container_action", ["id": "web", "action": "stop"])
+        let stopped = try #require(dash.actionQueue.records.first)
+        #expect(stopped.action == "docker.container.stop" && stopped.status == .done && stopped.summary == "Stop container web")
+        _ = try await dash.actionQueue.undo(stopped.id)
+        #expect(engine.paths.filter { $0.hasPrefix("/containers/web/") } == ["/containers/web/stop", "/containers/web/start"])
+
+        // Dashii only proposes: nothing reaches the engine until the user approves.
+        let proposed = try await dash.propose("docker.system.prune", ["what": "images"], by: .dashii)
+        #expect(proposed.status == .awaitingApproval && !engine.paths.contains("/images/prune"))
+        let approved = try #require(await dash.actionQueue.approve(proposed.id))
+        #expect(approved.result?["space_reclaimed"] == "2.0KiB" && engine.requests.last?.httpMethod == "POST")
+    }
+
     @Test func theScheduleKeepsContainersFetched() async throws {
         let engine = StubEngine(Self.routes)
         let docker = DockerIntegration(defaults: UserDefaults(suiteName: "docker-tests-\(UUID().uuidString)")!)
