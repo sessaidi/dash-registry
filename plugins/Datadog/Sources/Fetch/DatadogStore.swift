@@ -17,6 +17,8 @@ extension DatadogIntegration {
         ingestor.clock = { [weak self] in self?.now() ?? .now }
         ingestor.validate = { input in if input["path"] != nil { _ = try Self.apiPath(input) } }
         do { ingestor.client = try ingestClient } catch { ingestor.notConnected = error.localizedDescription }
+        ingestor.database = database
+        ingestor.tables = ingestTables
         return ingestor
     }
 

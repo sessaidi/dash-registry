@@ -31,6 +31,10 @@ final class DatadogIntegration: Integration {
     @ObservationIgnored private(set) weak var host: (any ExtensionContext)?
     /// The clock for freshness and relative windows (tests move it).
     @ObservationIgnored var now: @MainActor () -> Date = { .now }
+    /// Where `datadog.store` (the monitor, incident and SLO tables) lives; nil keeps it in memory (tests).
+    @ObservationIgnored let databaseFolder: URL?
+    /// The tables, once started.
+    @ObservationIgnored var database: IngestDatabase?
 
     var site: String {
         didSet {
@@ -47,8 +51,10 @@ final class DatadogIntegration: Integration {
     private var keysVersion = 0
 
     /// `secret` and `session` are for tests; Dash uses the user's secret store and the shared session.
-    init(defaults: UserDefaults = DashStorage.defaults, secret: (@MainActor (String) -> String?)? = nil, session: URLSession? = nil) {
+    init(defaults: UserDefaults = DashStorage.defaults, secret: (@MainActor (String) -> String?)? = nil, session: URLSession? = nil,
+         databaseFolder: URL? = nil) {
         self.defaults = defaults
+        self.databaseFolder = databaseFolder
         let store = SecretStore(extensionID: "datadog")
         readSecret = secret ?? { store.read($0) }
         self.session = session
@@ -75,10 +81,14 @@ final class DatadogIntegration: Integration {
                                      session: session)
     }
 
-    var exports: JSONValue { ["site": .string(site), "app_url": .string(appURL.absoluteString), "account": account.map { .string($0) } ?? .null] }
+    var exports: JSONValue {
+        let exports: JSONValue = ["site": .string(site), "app_url": .string(appURL.absoluteString), "account": account.map { .string($0) } ?? .null]
+        return databaseExport.map { exports.merging(["database": $0]) } ?? exports
+    }
 
     func start(host: any ExtensionContext) {
         self.host = host
+        openDatabase()
         schedule.start(host: host)
         Task { await verify() }
     }

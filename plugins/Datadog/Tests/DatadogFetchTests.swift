@@ -235,7 +235,7 @@ struct DatadogFetchTests {
         let fetchers = datadog.fetchers.map(\.name)
         #expect(fetchers.count == datadog.resources.count && fetchers.allSatisfy { $0.hasPrefix("datadog.") } && Set(fetchers).count == fetchers.count)
         #expect(datadog.verbs.allSatisfy { verb in tools.contains { $0.name == verb.tool } })
-        #expect(datadog.datasets.map(\.name) == ["datadog_logs", "datadog_events"])
+        #expect(datadog.datasets.map(\.name) == ["datadog_monitors", "datadog_incidents", "datadog_slos", "datadog_logs", "datadog_events"])
     }
 
     @Test func datasetsReadStoredAnswers() async throws {
@@ -249,5 +249,26 @@ struct DatadogFetchTests {
         #expect(rows.first?["stale"] == false && rows.first?["synced_at"]?.string != nil)
         let events = try await #require(datadog.datasets.first { $0.name == "datadog_events" }).rows(nil)
         #expect(events.first?["title"] == "Deployed billing-api v1.42" && events.first?["service"] == "billing-api" && events.first?["id"] == "e1")
+    }
+
+    @Test func monitorsIncidentsAndSLOsFillDatadogsTables() async throws {
+        serve([
+            "/api/v1/monitor/search": Self.monitors,
+            "/api/v2/incidents/search": #"""
+                {"data": {"attributes": {"incidents": [{"data": {"id": "i1", "attributes": {"public_id": 42, "title": "Checkout errors", "severity": "SEV-2",
+                  "state": "active", "created": "2026-11-17T09:00:00Z", "resolved": null}}}]}}}
+                """#,
+            "/api/v1/slo": #"{"data": [{"id": "s1", "name": "Availability", "type": "metric", "thresholds": [{"target": 99.9, "timeframe": "30d"}], "tags": ["service:billing-api"]}]}"#,
+        ])
+        _ = try await dash.fetch("datadog.monitors")
+        _ = try await dash.fetch("datadog.incidents")
+        _ = try await dash.fetch("datadog.slos")
+        let monitors = try await #require(datadog.datasets.first { $0.name == "datadog_monitors" }).rows(nil)
+        #expect(monitors.map { $0["name"] } == ["Disk", "Latency"] && monitors[1]["status"] == "Alert" && monitors[0]["stale"] == false)
+        let incidents = try await #require(datadog.datasets.first { $0.name == "datadog_incidents" }).rows(nil)
+        #expect(incidents.count == 1 && incidents[0]["number"] == 42 && incidents[0]["severity"] == "SEV-2" && incidents[0]["resolved"] == .null)
+        let slos = try await #require(datadog.datasets.first { $0.name == "datadog_slos" }).rows(nil)
+        #expect(slos.count == 1 && slos[0]["target"] == 99.9 && slos[0]["timeframe"] == "30d")
+        #expect(datadog.database?.count(DatadogMonitorRow.self) == 2)
     }
 }

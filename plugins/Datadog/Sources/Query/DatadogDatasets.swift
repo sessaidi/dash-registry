@@ -2,13 +2,13 @@ import DashKit
 import Foundation
 
 /// What DashQL reads from Datadog's stored answers: the log lines and events Dash fetched, one row
-/// each, with the query that found them and their freshness. (`monitors` is the Monitors
-/// feature's, which Dash checks every minute.)
+/// each, with the query that found them and their freshness, and Datadog's tables (monitors,
+/// incidents, SLOs). (`monitors` is the Monitors feature's: what the schedule last stored.)
 extension DatadogIntegration {
     var datasets: [QueryDataset] {
         let freshness = [QueryDataset.Field("query", .string, "The fetch's query"), QueryDataset.Field("synced_at", .date, "When Dash fetched it"),
                          QueryDataset.Field("stale", .bool, "Older than its freshness window: fetch again for current data")]
-        return [
+        return tableDatasets + [
             QueryDataset(name: "datadog_logs", summary: "Log lines Dash fetched from Datadog (data_fetch datadog.logs), newest first.",
                          fields: [.init("timestamp", .date), .init("service"), .init("status"), .init("host"), .init("message")] + freshness) { [weak self] _ in
                 (self?.storedRows("logs") { $0 } ?? []).sorted { ($0["timestamp"]?.string ?? "") > ($1["timestamp"]?.string ?? "") }
