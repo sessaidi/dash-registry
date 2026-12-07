@@ -66,8 +66,21 @@ Answers to queries are kept for a day.
 JSON-protocol services; the service and region come from the host name. Actions that change AWS
 are refused before anything is sent. Answers over 100,000 characters are cut. `aws_whoami`
 returns the identity ARN, profile and region from the last check (when Dash starts, or
-**Check**), with `checked_at`; it sends nothing. DashQL dataset: `aws_logs`, the fetched events
-with their `group`, `synced_at` and `stale`.
+**Check**), with `checked_at`; it sends nothing. DashQL datasets: `aws_lambda_functions`,
+`aws_eks_clusters` and `aws_log_groups` (from the tables below), and `aws_logs` (the fetched events
+with their `group`), each with `synced_at` and `stale`.
+
+## Tables
+
+AWS keeps typed tables of what its fetchers stored, in its own file
+(`~/Library/Application Support/Dash/Ingest/aws.store`), for the profile and region in use. They mirror the fetch cache and are
+rebuilt from it when the file is made again.
+
+| Table | Filled by | One row per |
+|---|---|---|
+| `AWSFunction` | `aws.lambda_functions` | Lambda function: runtime, handler, memory, timeout, code size, last change |
+| `AWSCluster` | `aws.eks_clusters` | EKS cluster: version, status, platform, endpoint, creation time |
+| `AWSLogGroup` | `aws.log_groups` | Log group: stored bytes, retention, creation time |
 
 ## For feature authors
 
