@@ -61,8 +61,14 @@ final class ZoomExtension: DashExtension {
     private(set) var isSummarizing = false
     /// The final transcript being made, and how far it got.
     var improving: ImproveProgress?
-    @ObservationIgnored var speechEngine: any SpeechEngine = FluidSpeechEngine()
+    /// The `dash-speech` helper next to the plugin's code: the models never load into Dash.
+    @ObservationIgnored var speechEngine: any SpeechEngine = HelperSpeechEngine(executable: ZoomExtension.speechHelper)
     @ObservationIgnored var readTracks: @Sendable (URL) async throws -> [[Float]] = { try await MeetingAudio.tracks(of: $0) }
+
+    static var speechHelper: URL {
+        let bundle = Bundle(for: ZoomExtension.self)
+        return bundle.url(forAuxiliaryExecutable: "dash-speech") ?? bundle.bundleURL.appending(path: "Contents/MacOS/dash-speech")
+    }
     /// The next 24 hours of calendar events with a Zoom link (empty without the calendar).
     var upcoming: [CalendarMeeting] = []
     private(set) var calendarAccess: ZoomCalendar.Access = .notAsked

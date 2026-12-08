@@ -28,6 +28,13 @@ targets:
         product: DashKit
         embed: false
       - package: MeetingSpeech
+        product: MeetingSpeech
+      # Transcription runs in this helper (Contents/MacOS/dash-speech), not in Dash's process.
+      - target: dash-speech
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
     info:
       path: Info.plist
       properties:
@@ -43,6 +50,20 @@ targets:
         # Microphone, speech and screen-capture usage strings live in Dash.app's Info.plist:
         # the plugin runs inside Dash's process, so macOS reads them from there.
     scheme: {}
+  dash-speech:
+    type: tool
+    platform: macOS
+    sources:
+      - Helper
+    dependencies:
+      - package: MeetingSpeech
+        product: MeetingSpeech
+      - package: MeetingSpeech
+        product: MeetingSpeechFluid
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.sessaidi.Dash.plugin.zoom.speech
+        SKIP_INSTALL: YES
   ZoomPluginTests:
     type: bundle.unit-test
     platform: macOS
@@ -56,6 +77,7 @@ targets:
       - package: DashKit
         product: DashKit
       - package: MeetingSpeech
+        product: MeetingSpeech
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

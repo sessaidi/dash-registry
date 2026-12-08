@@ -46,13 +46,13 @@ extension ZoomExtension {
             }
         }
         improving = ImproveProgress(meetingID: meetingID, step: "Transcribing the recording")
-        let tracks = try await readTracks(url)
-        guard let zoomAudio = tracks.first else { throw ToolError("The recording has no audio.") }
-        let others = try await engine.transcribe(zoomAudio)
-        let mine = tracks.count > 1 ? try await engine.transcribe(tracks[1]) : []
-        improving = ImproveProgress(meetingID: meetingID, step: "Separating the voices")
-        let diarization = try await engine.diarize(zoomAudio)
-        apply(TranscriptBuilder.transcript(mine: mine, others: others, turns: diarization.turns), diarization: diarization, to: meeting)
+        let speech = try await engine.transcribeRecording(url, tracks: readTracks) { [weak self] step in
+            Task { @MainActor in
+                guard let self, self.improving?.meetingID == meetingID else { return }
+                self.improving = ImproveProgress(meetingID: meetingID, step: step)
+            }
+        }
+        apply(TranscriptBuilder.transcript(mine: speech.mine, others: speech.others, turns: speech.diarization.turns), diarization: speech.diarization, to: meeting)
     }
 
     /// Stores a final transcript: earlier final lines and speakers go, live lines are kept as
