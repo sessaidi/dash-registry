@@ -111,7 +111,7 @@ final class DailyStandupFeature: DashExtension {
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.tick()
-                try? await Task.sleep(for: .seconds(15))
+                try? await Task.sleep(for: DashResources.pollInterval(.seconds(15)))
             }
         }
     }
