@@ -100,7 +100,7 @@ final class PodsFeature: DashExtension {
         poller = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
-                try? await Task.sleep(for: Self.refreshInterval)
+                try? await Task.sleep(for: DashResources.pollInterval(Self.refreshInterval))
             }
         }
     }

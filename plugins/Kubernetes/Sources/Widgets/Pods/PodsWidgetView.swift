@@ -94,7 +94,7 @@ struct PodsWidgetView: View {
                 .task(id: "\(config.browseKey.hashValue)|\(config.refreshInterval)") {
                     while !Task.isCancelled {
                         await feature.refresh(browsing: config.browseKey)
-                        try? await Task.sleep(for: .seconds(config.refreshInterval))
+                        try? await Task.sleep(for: DashResources.pollInterval(.seconds(config.refreshInterval)))
                     }
                 }
         } else {
