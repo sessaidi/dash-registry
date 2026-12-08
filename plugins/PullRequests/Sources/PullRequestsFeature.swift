@@ -138,7 +138,7 @@ final class PullRequestsFeature: DashExtension {
         poller = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.sync()
-                try? await Task.sleep(for: .seconds(Double(max(self?.pollMinutes ?? 2, 1)) * 60))
+                try? await Task.sleep(for: DashResources.pollInterval(.seconds(Double(max(self?.pollMinutes ?? 2, 1)) * 60)))
             }
         }
     }
