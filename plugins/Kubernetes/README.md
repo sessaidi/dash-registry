@@ -57,7 +57,8 @@ Settings › Kubernetes:
 
 Dashii and agents never call the cluster. They read what Dash has stored. When it's missing or
 stale, they ask the integration to fetch it with `data_fetch`, then read it again. Each fetcher
-calls the current context and stores a sanitized answer (at most 200 KB) in Dash's database, per
+calls the current context through Ingestor's client (up to three tries on a dropped connection, a
+timeout or a server error; a pause for a minute after a 429) and stores a sanitized answer (at most 200 KB) in Dash's database, per
 context, then returns a receipt: `{stored, unchanged, keys, synced_at, read_with}`. Each reader has
 the old tool's name and input. It returns the stored answer with `synced_at`, `stale` and
 `refresh` (the `data_fetch` call that refreshes it). If nothing is stored yet, it returns
