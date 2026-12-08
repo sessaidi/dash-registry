@@ -14,7 +14,7 @@ final class DockerIntegration: Integration {
     let name = "Docker"
     let systemImage = "shippingbox"
     let metadata = ExtensionMetadata(
-        version: "1.9.0", author: .dash,
+        version: "1.10.0", author: .dash,
         summary: "Fetches local Docker containers, logs, stats, images and events through the Engine API socket into Dash.",
         category: .cloud, tags: ["docker", "containers", "local"], minimumDashKit: "2.5.0")
 
