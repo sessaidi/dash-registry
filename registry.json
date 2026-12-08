@@ -258,15 +258,15 @@
       "id": "kubernetes",
       "name": "Kubernetes",
       "kind": "integration",
-      "version": "1.15.0",
+      "version": "1.16.0",
       "plugin": {
-        "download": "dist/kubernetes-1.15.0.dashplugin.zip",
-        "minimumDashKit": "2.5.0",
+        "download": "dist/kubernetes-1.16.0.dashplugin.zip",
+        "minimumDashKit": "2.6.0",
         "provides": [
           "kubernetes",
           "kubernetes-pods"
         ],
-        "sha256": "3f4e6a9f4d85e2eda3c77f4409f55aeb615a2bc82531e4dc6ef6a227ad467da0"
+        "sha256": "7a2c705d7bd78de8d60f0ff4d2eb5e625cb56c8a15df0eb56d2012228bd6d6bc"
       },
       "description": "Your kubeconfig's clusters, read in-process, with a Pods widget and crash-loop alerts.",
       "icon": "circle.hexagongrid",
