@@ -77,6 +77,11 @@ The live lines are kept (marked `live`) but no longer shown. **Improve Transcrip
 meeting's sheet runs the same pass on its recording; **Transcribe Again** runs it once more. A
 23-minute meeting takes about 30 seconds on Apple silicon.
 
+The pass runs in a helper process inside the plugin (`dash-speech`), at background priority:
+each track is streamed to a 16 kHz WAV and the models read it from disk, so the pass stays near
+half a gigabyte whatever the meeting's length, and all of it is given back when the pass ends.
+Dash's own memory doesn't grow. Quitting Dash stops the helper.
+
 ## What it stores
 
 Meetings are kept only in Dash's local SwiftData database. None of this comes from an online
