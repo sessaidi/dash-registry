@@ -99,14 +99,14 @@
       "id": "daily-standup",
       "name": "Daily Standup",
       "kind": "feature",
-      "version": "1.8.0",
+      "version": "1.9.0",
       "plugin": {
-        "download": "dist/daily-standup-1.8.0.dashplugin.zip",
-        "minimumDashKit": "2.4.0",
+        "download": "dist/daily-standup-1.9.0.dashplugin.zip",
+        "minimumDashKit": "2.6.0",
         "provides": [
           "daily-standup"
         ],
-        "sha256": "ac39c57ab5fa0d1cf1e183e3aee376274df68924f4997cf43dc78e7539048397"
+        "sha256": "e415d21de01a621ed462e4ea537f25fb2addc89d54ef6b1b06a940748598c51e"
       },
       "description": "Your daily standup update from commits, PRs, tickets and agents; blockers tracked day to day; Zoom standups followed live and reported.",
       "icon": "person.3.sequence",
