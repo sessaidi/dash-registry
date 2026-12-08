@@ -101,7 +101,7 @@ final class ReleasesFeature: DashExtension {
         poller = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refreshDue()
-                try? await Task.sleep(for: Self.tick)
+                try? await Task.sleep(for: DashResources.pollInterval(Self.tick))
             }
         }
         schedule.start(host: host)
