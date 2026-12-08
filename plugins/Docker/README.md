@@ -52,7 +52,8 @@ Settings › Docker:
 
 Dashii and agents never talk to the engine. They read what Dash has stored. When it's missing or
 stale, they ask the integration to fetch it with `data_fetch`, then read it again. Each fetcher
-asks the engine and stores a sanitized answer (at most 200 KB) in Dash's database, per socket,
+asks the engine through Ingestor's client (up to three tries when the socket drops or the engine
+answers a server error) and stores a sanitized answer (at most 200 KB) in Dash's database, per socket,
 then returns a receipt: `{stored, unchanged, keys, synced_at, read_with}`. Each reader returns the
 stored answer with `synced_at`, `stale` and `refresh` (the `data_fetch` call that refreshes it).
 If nothing is stored yet, it returns `{"fetched": false, "hint", "refresh"}`. Answers about one
