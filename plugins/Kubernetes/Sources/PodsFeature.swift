@@ -15,8 +15,8 @@ final class PodsFeature: DashExtension {
     let systemImage = "cube.box"
     let requires = ["kubernetes"]
     let metadata = ExtensionMetadata(
-        version: "1.15.0", author: .dash, summary: "Browse pods like k9s: context, namespace, filters, and a detail view with logs, events and YAML.",
-        category: .cloud, tags: ["kubernetes", "pods"], minimumDashKit: "2.5.0")
+        version: "1.16.0", author: .dash, summary: "Browse pods like k9s: context, namespace, filters, and a detail view with logs, events and YAML.",
+        category: .cloud, tags: ["kubernetes", "pods"], minimumDashKit: "2.6.0")
 
     static let refreshInterval: Duration = .seconds(30)
 
