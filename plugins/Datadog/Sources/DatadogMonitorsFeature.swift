@@ -14,9 +14,9 @@ final class DatadogMonitorsFeature: DashExtension {
     let name = "Datadog Monitors"
     let systemImage = "bell.badge"
     let metadata = ExtensionMetadata(
-        version: "1.8.0", author: .dash,
+        version: "1.9.0", author: .dash,
         summary: "A dashboard widget of the Datadog monitors in Alert, Warn or No Data, with activity when one starts alerting.",
-        category: .monitoring, tags: ["datadog", "monitors", "alerts"], minimumDashKit: "2.4.0")
+        category: .monitoring, tags: ["datadog", "monitors", "alerts"], minimumDashKit: "2.6.0")
     let requires = ["datadog"]
 
     private(set) var monitors: [DatadogMonitor] = []
