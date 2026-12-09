@@ -88,7 +88,7 @@ final class AgentsExtension: DashExtension {
         worktreeLoop = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refreshWorktrees()
-                try? await Task.sleep(for: .seconds(300))
+                try? await Task.sleep(for: DashResources.pollInterval(.seconds(300)))
             }
         }
     }
