@@ -213,14 +213,14 @@
       "id": "gitlab",
       "name": "GitLab",
       "kind": "integration",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "plugin": {
-        "download": "dist/gitlab-1.7.0.dashplugin.zip",
-        "minimumDashKit": "2.5.0",
+        "download": "dist/gitlab-1.8.0.dashplugin.zip",
+        "minimumDashKit": "2.6.0",
         "provides": [
           "gitlab"
         ],
-        "sha256": "feb9f737ea2ef99fa9b95c5ef9f27ab131e12f3683960551f894428d2b1d1416"
+        "sha256": "3381cf30ff269ea66b88bbb2de807bd14de08caa1e1e59ace24ab3d4e6f0c504"
       },
       "description": "gitlab.com or self-managed: token, instance URL and watched projects.",
       "icon": "point.3.connected.trianglepath.dotted",
