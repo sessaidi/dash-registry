@@ -35,8 +35,8 @@ targets:
       properties:
         CFBundleExecutable: "$(EXECUTABLE_NAME)"
         DashPluginID: aws
-        DashPluginVersion: "1.7.0"
-        DashKitMinimumVersion: "2.4.0"
+        DashPluginVersion: "1.8.0"
+        DashKitMinimumVersion: "2.6.0"
     settings:
       base:
         WRAPPER_EXTENSION: dashplugin
