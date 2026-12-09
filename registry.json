@@ -7,14 +7,14 @@
       "id": "aws",
       "name": "AWS",
       "kind": "integration",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "plugin": {
-        "download": "dist/aws-1.7.0.dashplugin.zip",
-        "minimumDashKit": "2.4.0",
+        "download": "dist/aws-1.8.0.dashplugin.zip",
+        "minimumDashKit": "2.6.0",
         "provides": [
           "aws"
         ],
-        "sha256": "1dd93fbda3957286205d025bd00b656d04350dbe0d74620555cc1f85a2d39d11"
+        "sha256": "99f7818e46bfdf05ec700da6bd0ebd01309d24409b7cfc865b01a6925b952c78"
       },
       "description": "Profiles from ~/.aws (keys or SSO), SigV4-signed in-process.",
       "icon": "server.rack",
