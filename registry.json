@@ -349,14 +349,14 @@
       "id": "zoom",
       "name": "Meetings",
       "kind": "feature",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "plugin": {
-        "download": "dist/zoom-1.11.0.dashplugin.zip",
+        "download": "dist/zoom-1.12.0.dashplugin.zip",
         "minimumDashKit": "2.2.0",
         "provides": [
           "zoom"
         ],
-        "sha256": "7fb5a795d29abf7a8ef113e48c5aa3a432deca5883d4b5d36e39d35ded9e3048"
+        "sha256": "223d418cc8d95ff60c8c682e3f3d2a45e5a9fb0861e01cb7fe84d24d3fd3da37"
       },
       "description": "On-device Zoom transcripts with each voice told apart and named, live participants, Claude summaries and audio or video recordings, with a Meeting widget.",
       "icon": "video",
