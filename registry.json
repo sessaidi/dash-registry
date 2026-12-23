@@ -105,7 +105,8 @@
         "minimumDashKit": "2.8.0",
         "provides": [
           "daily-standup"
-        ]
+        ],
+        "sha256": "bc3118eac7ff1f535344e5886bf8815a9f9facd70626c5536c3f03f34e81854b"
       },
       "description": "Your daily standup update from commits, PRs, tickets and agents; blockers tracked day to day; Zoom standups followed live and reported.",
       "icon": "person.3.sequence",
