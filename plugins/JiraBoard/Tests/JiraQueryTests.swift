@@ -15,8 +15,8 @@ struct JiraQueryTests {
         let issues = [try issue("KAN-1", "Crash on start", status: "In Progress", category: "indeterminate", assignee: "Maya Chen"),
                       try issue("KAN-2", "Write docs", status: "Done", category: "done", assignee: "Sam Ortiz"),
                       try issue("OPS-3", "Rotate creds", status: "To Do", category: "new", assignee: nil)]
-        issues.forEach(host.context.insert)
-        try host.context.save()
+        issues.forEach(host.storage.insert)
+        try host.storage.save()
 
         let dataset = try #require(feature.datasets.first { $0.name == "jira" })
         let rows = try await dataset.rows(nil)

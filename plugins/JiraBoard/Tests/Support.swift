@@ -1,4 +1,5 @@
 import DashKit
+import DashKitTesting
 import Foundation
 import Ingestor
 import SwiftData
@@ -149,11 +150,10 @@ final class FakeAtlassian: Integration {
             baseURL: URL(string: "https://\(host)")!,
             headers: ["Authorization": "Basic dGVzdEBleGFtcGxlLmNvbTp0b2tlbg==", "Accept": "application/json"], session: session)
     }
-    /// Atlassian 1.10's tables file, when a test publishes one.
-    var database: JSONValue?
+    /// Atlassian's tables, when a test shares them.
+    var databases: [DatabaseSpec] = []
     var exports: JSONValue {
-        let exports: JSONValue = ["site": .string("https://\(host)"), "email": "test@example.com", "accountName": "Test User"]
-        return database.map { exports.merging(["database": $0]) } ?? exports
+        ["site": .string("https://\(host)"), "email": "test@example.com", "accountName": "Test User"]
     }
 
     /// Atlassian 1.8 and later: fetchers answering from `jira`, readers of what they stored (or of
@@ -228,10 +228,21 @@ final class FakeHost: ExtensionContext, @unchecked Sendable {
     let activity = ActivityLog()
 
     init(_ extensions: [any DashExtension]) {
-        let container = try! ModelContainer(for: Schema([JiraIssue.self]), configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let container = try! ModelContainer(for: Schema([]), configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         context = ModelContext(container)
         self.extensions = extensions
     }
+
+    /// The databases extensions declare, in memory.
+    let databases = try! TestHost()
+    func database(_ name: String, of owner: any DashExtension) throws -> ExtensionDatabase { try databases.database(name, of: owner) }
+    /// From files, as in Dash: a test sets `databases.databaseFolder`.
+    func reading(_ extensionID: String, _ name: String, models: [any PersistentModel.Type], versions: ClosedRange<Int>) -> ExtensionDatabase? {
+        databases.extensions = extensions
+        return databases.reading(extensionID, name, models: models, versions: versions)
+    }
+    /// The rows of the extension under test.
+    var storage: ModelContext { extensions.compactMap { $0 as? JiraBoardFeature }.first!.storage! }
 
     func isEnabled(_ item: any DashExtension) -> Bool { true }
     func askDashii(_ prompt: String) {}

@@ -3,20 +3,18 @@ import Foundation
 import Ingestor
 import SwiftData
 
-/// Atlassian's tables, read here directly: `atlassian.store`, with the models compiled from
+/// Atlassian's tables, read here directly, with the models compiled from
 /// Atlassian's schema file (`plugins/Atlassian/Schema`). Read-only; Atlassian alone fills them.
 /// Jira Board's own `JiraIssue` rows only say which tickets it shows (followed, on a board); what
 /// a ticket says comes from Atlassian's copy when there is one.
 extension JiraBoardFeature {
-    /// nil when Atlassian doesn't publish its database (before 1.10) or publishes another schema
-    /// version: the board then shows Jira Board's own copy.
+    /// nil when Atlassian doesn't share its database, or its tables are at another version than the ones
+    /// this plugin was built with: the board then shows Jira Board's own copy.
     var atlassianDatabase: IngestDatabase? {
-        guard let export = atlassian?.exports["database"], export["schema"]?.int == AtlassianSchema.version,
-              let name = export["name"]?.string, let folder = export["folder"]?.string else { return nil }
-        let key = name + "|" + folder
-        if let opened = atlassianDatabaseCache, opened.key == key { return opened.database }
-        let database = IngestDatabase.reading(name: name, models: AtlassianSchema.models, folder: URL(filePath: folder))
-        atlassianDatabaseCache = (key, database)
+        guard let source = host?.reading("atlassian", "mirror", models: AtlassianSchema.models, versions: AtlassianSchema.version...AtlassianSchema.version) else { return nil }
+        if let opened = atlassianDatabaseCache, opened.source === source { return opened.database }
+        let database = IngestDatabase(source)
+        atlassianDatabaseCache = (source, database)
         return database
     }
 

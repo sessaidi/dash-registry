@@ -48,7 +48,7 @@ final class JiraBoardFeature: DashExtension {
     private(set) var lastError: String?
     private(set) var isSyncing = false
     /// Atlassian's database, opened once per file.
-    @ObservationIgnored var atlassianDatabaseCache: (key: String, database: IngestDatabase?)?
+    @ObservationIgnored var atlassianDatabaseCache: (source: ExtensionDatabase, database: IngestDatabase)?
 
     @ObservationIgnored private(set) weak var host: (any ExtensionContext)?
     @ObservationIgnored private let defaults: UserDefaults
@@ -80,7 +80,18 @@ final class JiraBoardFeature: DashExtension {
         schedule.blocked = { [weak self] in self?.syncBlocked }
     }
 
-    var models: [any PersistentModel.Type] { [JiraIssue.self] }
+    /// Its own database: Dash opens it, updates its tables and keeps copies of it.
+    var databases: [DatabaseSpec] {
+        [.owned(models: [JiraIssue.self], summary: "The tickets you follow and pinned, and which boards they are on.")]
+    }
+    /// Where its rows are. nil until it's started, or when the database couldn't be opened
+    /// (Settings says why).
+    var storage: ModelContext? { host.flatMap { try? $0.database(of: self).context } }
+    /// The same for work that must not be lost: says so before starting it.
+    func requireStorage() throws -> ModelContext {
+        guard let host else { throw ToolError("\(name) isn't running.") }
+        return try host.database(of: self).context
+    }
     var widgets: [WidgetType] { [WidgetType(JiraBoardWidget.self)] }
     func prepare(host: any ExtensionContext) async throws {
         await sync()
@@ -133,7 +144,7 @@ final class JiraBoardFeature: DashExtension {
             let followed = followJQL.isEmpty ? [] : try await search(followJQL)
             var pinned = try await pinnedIssues()
             pinned = await unfollowFinished(pinned)
-            upsert(boards: onBoards, followed: followed, pinned: pinned, context: host.context)
+            upsert(boards: onBoards, followed: followed, pinned: pinned, context: try requireStorage())
             lastSync = .now
             lastError = nil
         } catch {
@@ -244,7 +255,7 @@ final class JiraBoardFeature: DashExtension {
 
     func issue(_ key: String) -> JiraIssue? {
         let descriptor = FetchDescriptor<JiraIssue>(predicate: #Predicate { $0.key == key })
-        return try? host?.context.fetch(descriptor).first
+        return try? storage?.fetch(descriptor).first
     }
 
     /// Moves an issue to the transition whose name or target status matches `name`: an exact

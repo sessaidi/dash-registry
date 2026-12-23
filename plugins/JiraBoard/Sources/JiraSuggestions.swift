@@ -7,7 +7,7 @@ extension JiraBoardFeature {
     static let urgentPriorities: Set<String> = ["highest", "blocker", "critical", "high", "p0", "p1"]
 
     var suggestions: [Suggestion] {
-        guard let context = host?.context else { return [] }
+        guard let context = storage else { return [] }
         let followed = ((try? context.fetch(FetchDescriptor<JiraIssue>(sortBy: [SortDescriptor(\.updated, order: .reverse)]))) ?? [])
             .filter { $0.followed && $0.statusCategory != "done" }
         var result: [Suggestion] = []

@@ -14,7 +14,7 @@ struct JiraBoardFeatureTests {
     }
 
     static func stored(_ host: FakeHost) throws -> [String: JiraIssue] {
-        Dictionary(uniqueKeysWithValues: try host.context.fetch(FetchDescriptor<JiraIssue>()).map { ($0.key, $0) })
+        Dictionary(uniqueKeysWithValues: try host.storage.fetch(FetchDescriptor<JiraIssue>()).map { ($0.key, $0) })
     }
 
     func tool(_ feature: JiraBoardFeature, _ name: String) throws -> DashiiTool {

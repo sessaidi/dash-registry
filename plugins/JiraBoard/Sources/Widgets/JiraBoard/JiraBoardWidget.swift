@@ -58,7 +58,7 @@ struct JiraBoardWidget: DashboardWidget {
     static let queryFields = JiraIssue.queryFields
 
     static func snapshot(config: Config, context: WidgetContext) async -> JSONValue {
-        let issues = (try? context.host.context.fetch(FetchDescriptor<JiraIssue>())) ?? []
+        let issues = (try? context.host.ext(JiraBoardFeature.self)?.storage?.fetch(FetchDescriptor<JiraIssue>())) ?? []
         var config = config
         let jira = context.host.ext(JiraBoardFeature.self)
         if config.board == nil { config.board = jira?.boards.first?.id }

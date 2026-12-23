@@ -36,17 +36,17 @@ struct FollowTests {
         #expect(feature.boards.map(\.id) == [7, 8] && feature.columns(board: 8).map(\.name) == ["Ops"])
         #expect(feature.followedKeys == ["KAN-9", "GONE-1"])
 
-        let issues = Dictionary(uniqueKeysWithValues: try host.context.fetch(FetchDescriptor<JiraIssue>()).map { ($0.key, $0) })
+        let issues = Dictionary(uniqueKeysWithValues: try host.storage.fetch(FetchDescriptor<JiraIssue>()).map { ($0.key, $0) })
         #expect(issues.keys.sorted() == ["KAN-9", "OPS-1", "WEB-1", "WEB-2"])
         #expect(issues["WEB-2"]?.boardIDs == [7, 8] && issues["OPS-1"]?.boardIDs == [8])
         #expect(issues["KAN-9"]?.pinned == true && issues["KAN-9"]?.followed == true && issues["KAN-9"]?.onBoard == false)
 
         // The widget shows only followed tickets, even in a board's columns.
-        let tickets = try host.context.fetch(FetchDescriptor<JiraIssue>()).map { JiraTicket($0) }
+        let tickets = try host.storage.fetch(FetchDescriptor<JiraIssue>()).map { JiraTicket($0) }
         let ops = JiraTicket.visible(tickets, config: .init(mode: "board", hideDone: false, board: 8))
         #expect(ops.map(\.key) == ["KAN-9"])
 
         await feature.unfollow("KAN-9")
-        #expect(try host.context.fetch(FetchDescriptor<JiraIssue>()).contains { $0.key == "KAN-9" } == false)
+        #expect(try host.storage.fetch(FetchDescriptor<JiraIssue>()).contains { $0.key == "KAN-9" } == false)
     }
 }

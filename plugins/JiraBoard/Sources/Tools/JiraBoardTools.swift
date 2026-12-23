@@ -24,7 +24,7 @@ extension JiraBoardFeature {
             ) { [weak self] input in
                 guard let self, let host else { return [] }
                 let request = try input.toolInput(ListInput.self)
-                let issues = (try? host.context.fetch(FetchDescriptor<JiraIssue>(sortBy: [SortDescriptor(\.updated, order: .reverse)]))) ?? []
+                let issues = (try? storage?.fetch(FetchDescriptor<JiraIssue>(sortBy: [SortDescriptor(\.updated, order: .reverse)]))) ?? []
                 let syncedAt: JSONValue = lastSync.map { .string($0.formatted(.iso8601)) } ?? .null
                 let shown = issues.filter { issue in
                     switch request.scope {

@@ -5,7 +5,7 @@ import SwiftData
 /// Synced tickets for Dash's knowledge graph. Commits and PRs that mention a key link to it.
 extension JiraBoardFeature {
     var knowledge: [KnowledgeEntity] {
-        guard let context = host?.context else { return [] }
+        guard let context = storage else { return [] }
         return ((try? context.fetch(FetchDescriptor<JiraIssue>())) ?? []).map { issue in
             let text = [issue.issueType, "Status \(issue.statusName)", issue.priority.map { "priority \($0)" },
                         issue.assignee.map { "assigned to \($0)" }, issue.labels.isEmpty ? nil : "labels \(issue.labels.joined(separator: ", "))"]
@@ -18,7 +18,7 @@ extension JiraBoardFeature {
     /// Followed and board tickets by the day they last changed.
     var activitySeries: [ActivitySeries] {
         [ActivitySeries(id: "updated", title: "Tickets updated", unit: "tickets", systemImage: "checklist") { [weak self] interval in
-            let issues = (try? self?.host?.context.fetch(FetchDescriptor<JiraIssue>())) ?? []
+            let issues = (try? self?.storage?.fetch(FetchDescriptor<JiraIssue>())) ?? []
             return ActivitySeries.countPerDay(issues.compactMap(\.updated), in: interval)
         }]
     }

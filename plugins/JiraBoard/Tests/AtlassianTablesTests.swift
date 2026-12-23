@@ -9,10 +9,13 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct AtlassianTablesTests {
-    /// Atlassian's file, written as Atlassian would, in its own folder.
-    func atlassianFile(_ rows: [(key: String, summary: String, points: Double?, sprint: Int)]) throws -> (folder: URL, database: IngestDatabase) {
+    /// Atlassian's database, declared and written as Atlassian would, in a folder of its own.
+    func shareTables(of atlassian: FakeAtlassian, on host: FakeHost, version: Int = AtlassianSchema.version,
+                     _ rows: [(key: String, summary: String, points: Double?, sprint: Int)]) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "atlassian tables \(UUID().uuidString)")
-        let database = try IngestDatabase(name: AtlassianSchema.name, models: AtlassianSchema.models, folder: folder)
+        host.databases.databaseFolder = folder
+        atlassian.databases = [.mirror(version: version, models: AtlassianSchema.models, shared: true)]
+        let database = try host.database("mirror", of: atlassian)
         for row in rows {
             let issue = AtlassianIssue()
             issue.rowKey = "#" + row.key
@@ -30,7 +33,7 @@ struct AtlassianTablesTests {
             database.context.insert(issue)
         }
         try database.context.save()
-        return (folder, database)
+        return folder
     }
 
     @Test func ticketsComeFromAtlassiansTables() async throws {
@@ -38,15 +41,14 @@ struct AtlassianTablesTests {
         defer { withExtendedLifetime(host) {} }
         JiraBoardFeatureTests.serve(atlassian, board: [issueItem("WEB-1", summary: "Old summary"), issueItem("WEB-2")], followed: [issueItem("WEB-1", summary: "Old summary")])
         await feature.sync()
-        let issues = try host.context.fetch(FetchDescriptor<JiraIssue>(sortBy: [SortDescriptor(\.key)]))
+        let issues = try host.storage.fetch(FetchDescriptor<JiraIssue>(sortBy: [SortDescriptor(\.key)]))
 
         // Before Atlassian publishes its tables: Jira Board's own copy.
         #expect(feature.atlassianDatabase == nil)
         #expect(feature.tickets(issues).map(\.summary) == ["Old summary", "Summary"])
 
-        let (folder, database) = try atlassianFile([("WEB-1", "Migrate order history", 5, 42)])
-        defer { try? FileManager.default.removeItem(at: folder); withExtendedLifetime(database) {} }
-        atlassian.database = ["name": "atlassian", "folder": .string(folder.path(percentEncoded: false)), "schema": .number(Double(AtlassianSchema.version))]
+        let folder = try shareTables(of: atlassian, on: host, [("WEB-1", "Migrate order history", 5, 42)])
+        defer { try? FileManager.default.removeItem(at: folder) }
 
         let tickets = feature.tickets(issues)
         let first = try #require(tickets.first)
@@ -63,13 +65,13 @@ struct AtlassianTablesTests {
     }
 
     @Test func anotherSchemaVersionIsNotRead() throws {
-        let (feature, host, atlassian) = makeFeature(host: "schema.test")
-        defer { withExtendedLifetime(host) {} }
-        let (folder, database) = try atlassianFile([("WEB-1", "From Atlassian", nil, 0)])
-        defer { try? FileManager.default.removeItem(at: folder); withExtendedLifetime(database) {} }
-        atlassian.database = ["name": "atlassian", "folder": .string(folder.path(percentEncoded: false)), "schema": .number(Double(AtlassianSchema.version + 1))]
-        #expect(feature.atlassianDatabase == nil && feature.storedIssues(["WEB-1"]).isEmpty)
-        atlassian.database = ["name": "atlassian", "folder": .string(folder.path(percentEncoded: false)), "schema": .number(Double(AtlassianSchema.version))]
-        #expect(feature.storedIssues(["WEB-1", "WEB-9"]).keys.sorted() == ["WEB-1"])
+        for (version, isRead) in [(AtlassianSchema.version + 1, false), (AtlassianSchema.version, true)] {
+            let (feature, host, atlassian) = makeFeature(host: "schema.test")
+            defer { withExtendedLifetime(host) {} }
+            let folder = try shareTables(of: atlassian, on: host, version: version, [("WEB-1", "From Atlassian", nil, 0)])
+            defer { try? FileManager.default.removeItem(at: folder) }
+            #expect((feature.atlassianDatabase != nil) == isRead)
+            #expect(feature.storedIssues(["WEB-1", "WEB-9"]).keys.sorted() == (isRead ? ["WEB-1"] : []))
+        }
     }
 }

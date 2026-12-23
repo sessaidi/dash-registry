@@ -23,7 +23,7 @@ extension JiraBoardFeature {
             if let reason = syncBlocked { throw ToolError(reason) }
             await sync()
             if let lastError { throw ToolError(lastError) }
-            let count = (try? host?.context.fetchCount(FetchDescriptor<JiraIssue>())) ?? 0
+            let count = (try? storage?.fetchCount(FetchDescriptor<JiraIssue>())) ?? 0
             return ["issues": .number(Double(count)), "synced_at": .string((lastSync ?? .now).formatted(.iso8601)), "read_with": "jira_list_issues"]
         }]
     }

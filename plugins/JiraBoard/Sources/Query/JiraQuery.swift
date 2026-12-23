@@ -47,7 +47,7 @@ extension JiraBoardFeature {
     var datasets: [QueryDataset] {
         [QueryDataset(name: "jira", aliases: ["tickets", "issues"], summary: "Jira issues on the followed boards and the tickets the user follows, as Atlassian stored them (points, sprint, time in status and parent when Atlassian has them).",
                       fields: JiraIssue.queryFields) { [weak self] _ in
-            guard let context = self?.host?.context else { return [] }
+            guard let context = self?.storage else { return [] }
             let issues = (try? context.fetch(FetchDescriptor<JiraIssue>(sortBy: [SortDescriptor(\.updated, order: .reverse)]))) ?? []
             return self?.queryRows(issues) ?? []
         }]
