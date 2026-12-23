@@ -6,8 +6,8 @@ progress over a cycle, grouped into a few themes.
 | | |
 |---|---|
 | Plugin id | `backend-meeting` |
-| Version | 1.5.0 |
-| Minimum DashKit | 2.4.0 |
+| Version | 1.6.0 |
+| Minimum DashKit | 2.8.0 |
 | Layer | feature |
 | Requires | `github` |
 | Uses when installed | `atlassian` |
