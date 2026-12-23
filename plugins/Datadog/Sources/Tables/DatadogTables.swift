@@ -74,12 +74,13 @@ final class DatadogSLO: IngestRow {
 /// `datadog_slos`). The fetch cache stays the source of truth: the tables mirror it and are
 /// rebuilt from it when the file is made again.
 extension DatadogIntegration {
-    /// For features that read the tables (`IngestDatabase.reading`); absent while they're only in memory.
-    var databaseExport: JSONValue? {
-        guard let databaseFolder, database != nil else { return nil }
-        return ["name": .string(DatadogSchema.name), "folder": .string(databaseFolder.path(percentEncoded: false)),
-                "schema": .number(Double(DatadogSchema.version))]
+    /// Its tables: a database Dash opens and hands over at start. Shared: features read it.
+    var databases: [DatabaseSpec] {
+        [.mirror(version: DatadogSchema.version, models: DatadogSchema.models, shared: true, summary: "Monitors, incidents and SLOs Dash fetched.")]
     }
+
+    /// Where the tables are, for features built before DashKit 2.8 (`host.reading` since).
+    var databaseExport: JSONValue? { database?.export(version: DatadogSchema.version) }
 
     var ingestTables: [IngestTable] {
         let resources = ingestResources
@@ -116,9 +117,9 @@ extension DatadogIntegration {
     }
 
     /// Opens `datadog.store` (made again, then rebuilt from the cache, when it can't be opened).
-    func openDatabase() {
+    func openDatabase(_ host: any ExtensionContext) {
         do {
-            database = try IngestDatabase(name: DatadogSchema.name, models: DatadogSchema.models, folder: databaseFolder, inMemory: databaseFolder == nil)
+            database = IngestDatabase(try host.database("mirror", of: self))
             try ingestor.syncTables()
         } catch {
             database = nil
