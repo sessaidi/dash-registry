@@ -58,7 +58,8 @@
         "minimumDashKit": "2.8.0",
         "provides": [
           "atlassian"
-        ]
+        ],
+        "sha256": "155abfac25cbcb63daab38fe76834be4da3a05bedbb0303897bb6c9cdaaab862"
       },
       "description": "Jira and Confluence Cloud with one site, email and API token.",
       "icon": "square.stack.3d.up",
