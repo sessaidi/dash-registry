@@ -29,7 +29,7 @@ extension BackendMeetingFeature {
     var datasets: [QueryDataset] {
         [QueryDataset(name: "reports", aliases: ["backend_reports", "fait_marquant"], summary: "Backend Meeting reports (fait marquant per cycle), newest first.",
                       fields: BackendReport.queryFields) { [weak self] _ in
-            guard let context = self?.host?.context else { return [] }
+            guard let context = self?.storage else { return [] }
             return ((try? context.fetch(FetchDescriptor<BackendReport>(sortBy: [SortDescriptor(\.end, order: .reverse)]))) ?? []).map(\.queryRow)
         }]
     }

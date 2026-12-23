@@ -43,7 +43,18 @@ final class BackendMeetingFeature: DashExtension {
         outputFolder = defaults.string(forKey: "backend-meeting.outputFolder") ?? "~/code/meeting/backend"
     }
 
-    var models: [any PersistentModel.Type] { [BackendReport.self] }
+    /// Its own database: Dash opens it, updates its tables and keeps copies of it.
+    var databases: [DatabaseSpec] {
+        [.owned(models: [BackendReport.self], summary: "The reports written so far.")]
+    }
+    /// Where its rows are. nil until it's started, or when the database couldn't be opened
+    /// (Settings says why).
+    var storage: ModelContext? { host.flatMap { try? $0.database(of: self).context } }
+    /// The same for work that must not be lost: says so before starting it.
+    func requireStorage() throws -> ModelContext {
+        guard let host else { throw ToolError("\(name) isn't running.") }
+        return try host.database(of: self).context
+    }
     var widgets: [WidgetType] { [WidgetType(BackendMeetingWidget.self)] }
     func settingsView() -> AnyView { AnyView(BackendMeetingSettings(feature: self)) }
 
@@ -56,11 +67,11 @@ final class BackendMeetingFeature: DashExtension {
     func reports(limit: Int = 50) -> [BackendReport] {
         var descriptor = FetchDescriptor<BackendReport>(sortBy: [SortDescriptor(\.end, order: .reverse)])
         descriptor.fetchLimit = limit
-        return (try? host?.context.fetch(descriptor)) ?? []
+        return (try? storage?.fetch(descriptor)) ?? []
     }
 
     func report(_ id: UUID) -> BackendReport? {
-        try? host?.context.fetch(FetchDescriptor<BackendReport>(predicate: #Predicate { $0.id == id })).first
+        try? storage?.fetch(FetchDescriptor<BackendReport>(predicate: #Predicate { $0.id == id })).first
     }
 
     /// The range the next report covers.
@@ -112,6 +123,7 @@ final class BackendMeetingFeature: DashExtension {
     func generate(range: ReportRange, cycleWeeks: Int) async throws -> BackendReport {
         guard let host else { throw ToolError("Backend Meeting isn't running.") }
         guard progress == nil else { throw ToolError("A report is already being written.") }
+        let storage = try requireStorage()
         defer { progress = nil }
         do {
             let data = try await evidence(range: range)
@@ -122,8 +134,8 @@ final class BackendMeetingFeature: DashExtension {
                 prompt: data.jsonString())
             let markdown = Self.clean(text)
             let report = BackendReport(start: range.start, end: range.end, cycleWeeks: cycleWeeks, markdown: markdown)
-            host.context.insert(report)
-            try? host.context.save()
+            storage.insert(report)
+            try storage.save()
             writeFile(report)
             // Every report also lands in Notes, next to the other generated reports.
             _ = try? host.createNote(title: "Backend Meeting \(range.startDay) → \(range.endDay)",
@@ -139,8 +151,8 @@ final class BackendMeetingFeature: DashExtension {
     }
 
     func delete(_ report: BackendReport) {
-        host?.context.delete(report)
-        try? host?.context.save()
+        storage?.delete(report)
+        try? storage?.save()
         revision += 1
     }
 
