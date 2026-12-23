@@ -8,7 +8,7 @@ import Testing
 struct StandupQueryTests {
     @Test func standupsAndBlockers() async throws {
         let standup = DailyStandupFeature(defaults: UserDefaults(suiteName: "standup-query-\(UUID().uuidString)")!)
-        let host = try TestHost([standup], models: [StandupDay.self, StandupBlocker.self])
+        let host = try TestHost([standup])
         standup.start(host: host)
         defer { standup.stop() }
         let day = StandupDay(day: "2026-11-13", date: .now.addingTimeInterval(-2 * 86_400), onZoom: true)
@@ -17,9 +17,10 @@ struct StandupQueryTests {
         let blocked = StandupBlocker(text: "Waiting on PROXY", owner: "Maya", reference: "KAN-20")
         let fixed = StandupBlocker(text: "QA env down", owner: "Sam")
         fixed.resolvedAt = .now
-        [day].forEach(host.context.insert)
-        [blocked, fixed].forEach(host.context.insert)
-        try host.context.save()
+        let storage = try standup.requireStorage()
+        [day].forEach(storage.insert)
+        [blocked, fixed].forEach(storage.insert)
+        try storage.save()
 
         let engine = QueryEngine(datasets: standup.datasets)
         let standups = try await engine.run("standups on_zoom=true | select day, tickets")

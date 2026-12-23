@@ -95,7 +95,18 @@ final class DailyStandupFeature: DashExtension {
         calendarStandup = defaults.data(forKey: "daily-standup.calendarStandup").flatMap { try? JSONDecoder().decode(CalendarStandup.self, from: $0) }
     }
 
-    var models: [any PersistentModel.Type] { [StandupDay.self, StandupBlocker.self] }
+    /// Its own database: Dash opens it, updates its tables and keeps copies of it.
+    var databases: [DatabaseSpec] {
+        [.owned(models: [StandupDay.self, StandupBlocker.self], summary: "Your updates, standup reports and blockers.")]
+    }
+    /// Where its rows are. nil until it's started, or when the database couldn't be opened
+    /// (Settings says why).
+    var storage: ModelContext? { host.flatMap { try? $0.database(of: self).context } }
+    /// The same for work that must not be lost: says so before starting it.
+    func requireStorage() throws -> ModelContext {
+        guard let host else { throw ToolError("\(name) isn't running.") }
+        return try host.database(of: self).context
+    }
     var widgets: [WidgetType] { [WidgetType(DailyStandupWidget.self)] }
     func settingsView() -> AnyView { AnyView(StandupSettings(standup: self)) }
 
@@ -154,18 +165,18 @@ final class DailyStandupFeature: DashExtension {
 
     func day(_ date: Date = .now) -> StandupDay? {
         let key = StandupDayKey.key(date)
-        return try? host?.context.fetch(FetchDescriptor<StandupDay>(predicate: #Predicate { $0.day == key })).first
+        return try? storage?.fetch(FetchDescriptor<StandupDay>(predicate: #Predicate { $0.day == key })).first
     }
 
     func days(limit: Int = 30) -> [StandupDay] {
         var descriptor = FetchDescriptor<StandupDay>(sortBy: [SortDescriptor(\.date, order: .reverse)])
         descriptor.fetchLimit = limit
-        return (try? host?.context.fetch(descriptor)) ?? []
+        return (try? storage?.fetch(descriptor)) ?? []
     }
 
     private func dayRecord(_ date: Date = .now) -> StandupDay? {
         if let existing = day(date) { return existing }
-        guard let context = host?.context else { return nil }
+        guard let context = storage else { return nil }
         let record = StandupDay(day: StandupDayKey.key(date), date: Calendar.current.startOfDay(for: date), onZoom: isZoomDay(date))
         context.insert(record)
         try? context.save()
@@ -329,7 +340,7 @@ final class DailyStandupFeature: DashExtension {
             record.evidenceData = Data(evidence.jsonString().utf8)
             record.preparedAt = .now
             for blocker in update.blockers { remember(blocker.text, owner: myName, reference: blocker.refs.first ?? "") }
-            try? host.context.save()
+            try? storage?.save()
             lastError = nil
             revision += 1
             host.emit("standup.prepared", from: self, title: "Your standup update is ready", detail: update.text, importance: .notable)
@@ -408,7 +419,7 @@ final class DailyStandupFeature: DashExtension {
         if let url = try? host.createNote(title: "Standup \(StandupDayKey.key(started))", markdown: Self.markdown(report, update: record?.update, day: started), folder: "Standups") {
             record?.notePath = url.path
         }
-        try? host.context.save()
+        try? storage?.save()
         revision += 1
         host.emit("standup.reported", from: self, title: "Standup report ready", detail: report.summary, importance: .notable)
         return report
@@ -466,12 +477,12 @@ final class DailyStandupFeature: DashExtension {
     // MARK: Blockers
 
     func openBlockers() -> [StandupBlocker] {
-        ((try? host?.context.fetch(FetchDescriptor<StandupBlocker>(sortBy: [SortDescriptor(\.since)]))) ?? []).filter { $0.resolvedAt == nil }
+        ((try? storage?.fetch(FetchDescriptor<StandupBlocker>(sortBy: [SortDescriptor(\.since)]))) ?? []).filter { $0.resolvedAt == nil }
     }
 
     /// Adds a blocker, or marks a known one as mentioned again.
     func remember(_ text: String, owner: String, reference: String = "") {
-        guard let context = host?.context, !text.isEmpty else { return }
+        guard let context = storage, !text.isEmpty else { return }
         let key = text.lowercased().prefix(60)
         if let known = openBlockers().first(where: { $0.owner == owner && $0.text.lowercased().prefix(60) == key }) {
             known.lastMentioned = .now
@@ -483,7 +494,7 @@ final class DailyStandupFeature: DashExtension {
 
     func resolve(_ blocker: StandupBlocker) {
         blocker.resolvedAt = .now
-        try? host?.context.save()
+        try? storage?.save()
         revision += 1
     }
 
@@ -517,7 +528,7 @@ final class DailyStandupFeature: DashExtension {
 
     var activitySeries: [ActivitySeries] {
         [ActivitySeries(id: "blockers", title: "Blockers raised", unit: "blockers", systemImage: "exclamationmark.octagon") { [weak self] interval in
-            let all = (try? self?.host?.context.fetch(FetchDescriptor<StandupBlocker>())) ?? []
+            let all = (try? self?.storage?.fetch(FetchDescriptor<StandupBlocker>())) ?? []
             return ActivitySeries.countPerDay(all.map(\.since), in: interval)
         }]
     }
