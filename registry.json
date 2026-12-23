@@ -134,7 +134,8 @@
         "minimumDashKit": "2.8.0",
         "provides": [
           "datadog"
-        ]
+        ],
+        "sha256": "e564b1a092c7ccf594eddd0baf3869dc3aed8e562f2daa74be40debad9d10472"
       },
       "description": "Your Datadog site, read-only: monitors, metrics, logs, events, incidents, dashboards, SLOs, hosts and services, plus a monitors widget.",
       "icon": "dog",
