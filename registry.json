@@ -355,7 +355,8 @@
         "minimumDashKit": "2.8.0",
         "provides": [
           "zoom"
-        ]
+        ],
+        "sha256": "ac46ea50aa6e03d421080bb8285086fc804f3ffc184956e7ae0f1fa62f0f1fde"
       },
       "description": "On-device Zoom transcripts with each voice told apart and named, live participants, Claude summaries and audio or video recordings, with a Meeting widget.",
       "icon": "video",
