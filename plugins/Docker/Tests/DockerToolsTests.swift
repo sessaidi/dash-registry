@@ -20,7 +20,7 @@ struct DockerToolsTests {
 
     @MainActor @Test func metadata() {
         let docker = DockerIntegration()
-        #expect(docker.metadata.version == "1.11.0" && docker.metadata.minimumDashKit == "2.6.0")
+        #expect(docker.metadata.version == "1.12.0" && docker.metadata.minimumDashKit == "2.8.0")
     }
 
     @Test func filtersAreEncodedJSON() throws {

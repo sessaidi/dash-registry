@@ -14,8 +14,8 @@ It works with Docker Desktop, Colima, OrbStack and Rancher Desktop.
 | | |
 |---|---|
 | Plugin id | `docker` |
-| Version | 1.11.0 |
-| Minimum DashKit | 2.6.0 |
+| Version | 1.12.0 |
+| Minimum DashKit | 2.8.0 |
 | Layer | integration `docker` + feature `docker-containers` (requires `docker`) |
 | Requires | nothing outside the bundle |
 
@@ -140,6 +140,6 @@ TEST=1 scripts/build-plugins.sh Docker   # generate the project, run DockerPlugi
 scripts/build-plugins.sh Docker          # build and zip without the tests
 ```
 
-The script writes `dist/docker-1.11.0.dashplugin.zip` and regenerates `registry.json`. To try a
+The script writes `dist/docker-1.12.0.dashplugin.zip` and regenerates `registry.json`. To try a
 build in a running Dash, copy `build/Docker/Build/Products/Release/DockerPlugin.dashplugin`
 into `~/Library/Application Support/Dash/Plugins`.
