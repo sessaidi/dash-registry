@@ -3,7 +3,7 @@ import Foundation
 import Ingestor
 import SwiftData
 
-/// Atlassian's own database (`atlassian.store`): typed tables of the Jira data its fetchers
+/// Atlassian's own database: typed tables of the Jira data its fetchers
 /// stored, which features read directly and DashQL queries (`jira_issues`, `jira_boards`,
 /// `jira_sprints`, `jira_comments`). The fetch cache stays the source of truth: the tables mirror
 /// it and are rebuilt from it when the file is made again.
@@ -69,7 +69,7 @@ extension AtlassianIntegration {
         ]
     }
 
-    /// Opens `atlassian.store` (made again, then rebuilt from the cache, when it can't be opened).
+    /// Takes the database Dash opened (made again, empty, when it couldn't be) and fills it from the cache.
     func openDatabase(_ host: any ExtensionContext) {
         do {
             database = IngestDatabase(try host.database("mirror", of: self))

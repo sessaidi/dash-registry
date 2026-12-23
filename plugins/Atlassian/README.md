@@ -79,9 +79,9 @@ Nothing here writes to Jira or Confluence, and no tool needs approval.
 
 ## Tables
 
-Atlassian keeps typed tables of the Jira data its fetchers stored, in its own file
-(`~/Library/Application Support/Dash/Ingest/atlassian.store`, not Dash's database). They mirror
-the fetch cache and are rebuilt from it when the file is made again.
+Atlassian keeps typed tables of the Jira data its fetchers stored, in a database of its own that Dash
+manages (Settings shows it in the extension's Storage tab). They mirror
+the fetch cache and are rebuilt from it when the database is made again.
 
 | Table | Filled by | One row per |
 |---|---|---|
@@ -92,8 +92,8 @@ the fetch cache and are rebuilt from it when the file is made again.
 
 DashQL reads them as `jira_issues`, `jira_boards`, `jira_sprints` and `jira_comments` (each row
 with `synced_at` and `stale`). A feature reads them directly: compile `Schema/AtlassianSchema.swift`
-into it, take `exports["database"]` (`name`, `folder`, `schema`), check the schema version and
-open the file with `IngestDatabase.reading`.
+into it and call `host.reading("atlassian", "mirror", models: AtlassianSchema.models, versions:)`,
+which gives nil at a schema version you didn't name.
 
 ## Actions
 

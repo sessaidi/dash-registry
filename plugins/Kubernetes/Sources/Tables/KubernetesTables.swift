@@ -3,9 +3,8 @@ import Foundation
 import Ingestor
 import SwiftData
 
-/// Kubernetes' tables, in `kubernetes.store`, for the context in use.
+/// Kubernetes' tables, for the context in use.
 enum KubernetesSchema {
-    static let name = "kubernetes"
     /// Bump when a model changes: features built with another version read through the readers.
     static let version = 1
     static var models: [any PersistentModel.Type] { [KubernetesPodRow.self, KubernetesEventRow.self, KubernetesNamespaceRow.self] }
@@ -66,7 +65,7 @@ final class KubernetesNamespaceRow: IngestRow {
     init() {}
 }
 
-/// Kubernetes' own database (`kubernetes.store`): typed tables of what its fetchers stored on the
+/// Kubernetes' own database: typed tables of what its fetchers stored on the
 /// context in use, which widgets read directly and DashQL queries (`k8s_pods`, `k8s_namespaces`;
 /// `k8s_events` reads every stored answer, `pods` is the Pods feature's, read live). The fetch
 /// cache stays the source of truth: the tables mirror it and are rebuilt from it when the file is
@@ -108,7 +107,7 @@ extension KubernetesIntegration {
         ]
     }
 
-    /// Opens `kubernetes.store` (made again, then rebuilt from the cache, when it can't be opened).
+    /// Takes the database Dash opened (made again, empty, when it couldn't be) and fills it from the cache.
     func openDatabase(_ host: any ExtensionContext) {
         do {
             database = IngestDatabase(try host.database("mirror", of: self))

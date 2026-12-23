@@ -3,9 +3,8 @@ import Foundation
 import Ingestor
 import SwiftData
 
-/// Google Cloud's tables, in `gcp.store`, for the credentials in use.
+/// Google Cloud's tables, for the credentials in use.
 enum GCPSchema {
-    static let name = "gcp"
     /// Bump when a model changes: features built with another version read through the readers.
     static let version = 1
     static var models: [any PersistentModel.Type] { [GCPProject.self, GCPBuild.self, GCPErrorGroup.self, GCPRunService.self, GCPCluster.self] }
@@ -110,7 +109,7 @@ final class GCPCluster: IngestRow {
     init() {}
 }
 
-/// Google Cloud's own database (`gcp.store`): typed tables of what its fetchers stored, which
+/// Google Cloud's own database: typed tables of what its fetchers stored, which
 /// features read directly and DashQL queries (`gcp_projects`, `gcp_run_services`, `gcp_clusters`;
 /// `gcp_builds` and `gcp_errors` read every stored answer). The fetch cache stays the source of
 /// truth: the tables mirror it and are rebuilt from it when the file is made again.
@@ -178,7 +177,7 @@ extension GCPIntegration {
         ]
     }
 
-    /// Opens `gcp.store` (made again, then rebuilt from the cache, when it can't be opened).
+    /// Takes the database Dash opened (made again, empty, when it couldn't be) and fills it from the cache.
     func openDatabase(_ host: any ExtensionContext) {
         do {
             database = IngestDatabase(try host.database("mirror", of: self))

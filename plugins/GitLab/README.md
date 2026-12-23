@@ -60,9 +60,9 @@ other extensions; Dashii and agents never get them (`callsService`).
 
 ## Tables
 
-GitLab keeps typed tables of what its fetchers stored, in its own file
-(`~/Library/Application Support/Dash/Ingest/gitlab.store`). They mirror the fetch cache and are
-rebuilt from it when the file is made again.
+GitLab keeps typed tables of what its fetchers stored, in a database of its own that Dash
+manages (Settings shows it in the extension's Storage tab). They mirror the fetch cache and are
+rebuilt from it when the database is made again.
 
 | Table | Filled by | One row per |
 |---|---|---|
@@ -89,8 +89,7 @@ the `api` scope.
 ## For feature authors
 
 The connection points at `<instance>/api/v4` and sends the `PRIVATE-TOKEN` header. Exports:
-`instance`, `projects`, `login`, and `database` (`name`, `folder`, `schema`) for features that read
-the tables with `IngestDatabase.reading`.
+`instance`, `projects` and `login`. Features read the tables with `host.reading("gitlab", "mirror", …)`.
 
 ## Build & test
 

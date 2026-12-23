@@ -3,9 +3,8 @@ import Foundation
 import Ingestor
 import SwiftData
 
-/// Docker's tables, in `docker.store`, for the socket in use.
+/// Docker's tables, for the socket in use.
 enum DockerSchema {
-    static let name = "docker"
     /// Bump when a model changes: features built with another version read through the readers.
     static let version = 1
     static var models: [any PersistentModel.Type] { [DockerContainerRow.self, DockerImageRow.self] }
@@ -48,7 +47,7 @@ final class DockerImageRow: IngestRow {
     init() {}
 }
 
-/// Docker's own database (`docker.store`): typed tables of what its fetchers stored, which
+/// Docker's own database: typed tables of what its fetchers stored, which
 /// widgets read directly and DashQL queries (`docker_images`; `containers` is the Containers
 /// feature's, read live). The fetch cache stays the source of truth: the tables mirror it and are
 /// rebuilt from it when the file is made again.
@@ -80,7 +79,7 @@ extension DockerIntegration {
         ]
     }
 
-    /// Opens `docker.store` (made again, then rebuilt from the cache, when it can't be opened).
+    /// Takes the database Dash opened (made again, empty, when it couldn't be) and fills it from the cache.
     func openDatabase(_ host: any ExtensionContext) {
         do {
             database = IngestDatabase(try host.database("mirror", of: self))

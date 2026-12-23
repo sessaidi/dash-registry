@@ -3,9 +3,8 @@ import Foundation
 import Ingestor
 import SwiftData
 
-/// AWS's tables, in `aws.store`, for the profile and region in use.
+/// AWS's tables, for the profile and region in use.
 enum AWSSchema {
-    static let name = "aws"
     /// Bump when a model changes: features built with another version read through the readers.
     static let version = 1
     static var models: [any PersistentModel.Type] { [AWSFunction.self, AWSCluster.self, AWSLogGroup.self] }
@@ -65,7 +64,7 @@ final class AWSLogGroup: IngestRow {
     init() {}
 }
 
-/// AWS's own database (`aws.store`): typed tables of what its fetchers stored for the profile and
+/// AWS's own database: typed tables of what its fetchers stored for the profile and
 /// region in use, which features read directly and DashQL queries (`aws_lambda_functions`,
 /// `aws_eks_clusters`, `aws_log_groups`). The fetch cache stays the source of truth: the tables
 /// mirror it and are rebuilt from it when the file is made again.
@@ -108,7 +107,7 @@ extension AWSIntegration {
         ]
     }
 
-    /// Opens `aws.store` (made again, then rebuilt from the cache, when it can't be opened).
+    /// Takes the database Dash opened (made again, empty, when it couldn't be) and fills it from the cache.
     func openDatabase(_ host: any ExtensionContext) {
         do {
             database = IngestDatabase(try host.database("mirror", of: self))

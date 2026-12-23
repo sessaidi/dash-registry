@@ -3,9 +3,8 @@ import Foundation
 import Ingestor
 import SwiftData
 
-/// GitLab's tables, in `gitlab.store`.
+/// GitLab's tables.
 enum GitLabSchema {
-    static let name = "gitlab"
     /// Bump when a model changes: features built with another version read through the readers.
     static let version = 1
     static var models: [any PersistentModel.Type] { [GitLabMergeRequest.self] }
@@ -32,7 +31,7 @@ final class GitLabMergeRequest: IngestRow {
     init() {}
 }
 
-/// GitLab's own database (`gitlab.store`): typed tables of what its fetchers stored, which features
+/// GitLab's own database: typed tables of what its fetchers stored, which features
 /// read directly and DashQL queries (`gitlab_merge_requests`). The fetch cache stays the source of
 /// truth: the tables mirror it and are rebuilt from it when the file is made again.
 extension GitLabIntegration {
@@ -61,7 +60,7 @@ extension GitLabIntegration {
         ]
     }
 
-    /// Opens `gitlab.store` (made again, then rebuilt from the cache, when it can't be opened).
+    /// Takes the database Dash opened (made again, empty, when it couldn't be) and fills it from the cache.
     func openDatabase(_ host: any ExtensionContext) {
         do {
             database = IngestDatabase(try host.database("mirror", of: self))

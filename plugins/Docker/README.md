@@ -106,9 +106,9 @@ agents and Flows can only propose them; a proposal waits for your approval there
 
 ## Tables
 
-Docker keeps typed tables of what its fetchers stored, in its own file
-(`~/Library/Application Support/Dash/Ingest/docker.store`), per socket. They mirror the stored
-answers and are rebuilt from them when the file is made again.
+Docker keeps typed tables of what its fetchers stored, in a database of its own that Dash
+manages (Settings shows it in the extension's Storage tab), per socket. They mirror the stored
+answers and are rebuilt from them when the database is made again.
 
 | Table | Filled by | One row per |
 |---|---|---|

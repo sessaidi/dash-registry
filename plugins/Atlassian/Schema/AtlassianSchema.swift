@@ -3,11 +3,10 @@ import Foundation
 import Ingestor
 import SwiftData
 
-/// Atlassian's Jira tables, in `atlassian.store`. Atlassian fills them from what its fetchers
+/// Atlassian's Jira tables. Atlassian fills them from what its fetchers
 /// stored (`ingestTables`); the features that depend on Atlassian compile this file too and read
-/// them (`IngestDatabase.reading`), so keep it to the models.
+/// them (`host.reading`), so keep it to the models.
 enum AtlassianSchema {
-    static let name = "atlassian"
     /// Bump when a model changes: features built with another version read through the readers
     /// until they're rebuilt with this file.
     static let version = 1

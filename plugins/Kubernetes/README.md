@@ -83,9 +83,9 @@ stored with the answer). Answers to queries are kept for a day.
 
 ## Tables
 
-Kubernetes keeps typed tables of what its fetchers stored, in its own file
-(`~/Library/Application Support/Dash/Ingest/kubernetes.store`), per context. They mirror the
-stored answers and are rebuilt from them when the file is made again.
+Kubernetes keeps typed tables of what its fetchers stored, in a database of its own that Dash
+manages (Settings shows it in the extension's Storage tab), per context. They mirror the
+stored answers and are rebuilt from them when the database is made again.
 
 | Table | Filled by | One row per |
 |---|---|---|

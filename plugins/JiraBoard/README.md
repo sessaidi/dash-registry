@@ -71,9 +71,9 @@ pull, a rebase).
 
 ## Where the tickets come from
 
-With Atlassian 1.10 or later, what a ticket says (summary, status, assignee, priority, type,
-labels, last update) comes from Atlassian's own tables (`atlassian.store`, opened read-only from
-Atlassian's `exports["database"]` when its schema version matches), and adds what only Atlassian
+With Atlassian 1.12 or later, what a ticket says (summary, status, assignee, priority, type,
+labels, last update) comes from Atlassian's own tables (read-only, when its schema
+version matches), and adds what only Atlassian
 keeps: story points and sprint (when the copy came from a board), since when it's in its status,
 and its parent or epic. Jira Board's own rows only say which tickets it shows: on a followed
 board, followed by query or by key. With an older Atlassian, or another schema version, it shows

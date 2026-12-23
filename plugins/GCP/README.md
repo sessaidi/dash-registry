@@ -88,9 +88,9 @@ nodes, `same_as` the code's `topic:pubsub:<name>`.
 
 ## Tables
 
-Google Cloud keeps typed tables of what its fetchers stored, in its own file
-(`~/Library/Application Support/Dash/Ingest/gcp.store`), for the credentials in use. They mirror the fetch cache and are
-rebuilt from it when the file is made again.
+Google Cloud keeps typed tables of what its fetchers stored, in a database of its own that Dash
+manages (Settings shows it in the extension's Storage tab), for the credentials in use. They mirror the fetch cache and are
+rebuilt from it when the database is made again.
 
 | Table | Filled by | One row per |
 |---|---|---|

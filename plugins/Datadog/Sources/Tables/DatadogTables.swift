@@ -3,9 +3,8 @@ import Foundation
 import Ingestor
 import SwiftData
 
-/// Datadog's tables, in `datadog.store`.
+/// Datadog's tables.
 enum DatadogSchema {
-    static let name = "datadog"
     /// Bump when a model changes: features built with another version read through the readers.
     static let version = 1
     static var models: [any PersistentModel.Type] { [DatadogMonitorRow.self, DatadogIncident.self, DatadogSLO.self] }
@@ -69,7 +68,7 @@ final class DatadogSLO: IngestRow {
     init() {}
 }
 
-/// Datadog's own database (`datadog.store`): typed tables of what its fetchers stored, which
+/// Datadog's own database: typed tables of what its fetchers stored, which
 /// widgets and features read directly and DashQL queries (`datadog_monitors`, `datadog_incidents`,
 /// `datadog_slos`). The fetch cache stays the source of truth: the tables mirror it and are
 /// rebuilt from it when the file is made again.
@@ -116,7 +115,7 @@ extension DatadogIntegration {
         ]
     }
 
-    /// Opens `datadog.store` (made again, then rebuilt from the cache, when it can't be opened).
+    /// Takes the database Dash opened (made again, empty, when it couldn't be) and fills it from the cache.
     func openDatabase(_ host: any ExtensionContext) {
         do {
             database = IngestDatabase(try host.database("mirror", of: self))

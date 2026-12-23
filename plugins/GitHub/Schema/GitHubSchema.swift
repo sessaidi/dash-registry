@@ -3,11 +3,10 @@ import Foundation
 import Ingestor
 import SwiftData
 
-/// GitHub's tables, in `github.store`. GitHub fills them (`ingestTables` maps items into rows);
+/// GitHub's tables. GitHub fills them (`ingestTables` maps items into rows);
 /// the features that depend on GitHub compile this file too and read them
-/// (`IngestDatabase.reading`), so keep it to the models.
+/// (`host.reading`), so keep it to the models.
 enum GitHubSchema {
-    static let name = "github"
     /// Bump when a model changes: features built with another version read through the readers
     /// until they're rebuilt with this file.
     static let version = 1
@@ -15,7 +14,7 @@ enum GitHubSchema {
 }
 
 /// A pull request GitHub's fetchers stored (`github.pulls`, `github.pull`), one row per repository
-/// and number, in the integration's own database (`github.store`).
+/// and number, in the integration's own database.
 @Model
 final class GitHubPull: IngestRow {
     #Index<GitHubPull>([\.rowKey], [\.repo, \.state])

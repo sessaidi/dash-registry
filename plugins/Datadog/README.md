@@ -63,9 +63,9 @@ below), `datadog_logs` and `datadog_events` (the fetched rows with the fetch's `
 
 ## Tables
 
-Datadog keeps typed tables of what its fetchers stored, in its own file
-(`~/Library/Application Support/Dash/Ingest/datadog.store`), per site. They mirror the fetch cache and are
-rebuilt from it when the file is made again.
+Datadog keeps typed tables of what its fetchers stored, in a database of its own that Dash
+manages (Settings shows it in the extension's Storage tab), per site. They mirror the fetch cache and are
+rebuilt from it when the database is made again.
 
 | Table | Filled by | One row per |
 |---|---|---|
