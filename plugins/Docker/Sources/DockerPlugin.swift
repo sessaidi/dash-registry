@@ -4,7 +4,7 @@ import Ingestor
 
 /// The extensions this plugin adds; Dash gets them through `dash_plugin_entry`.
 enum DockerPlugin {
-    @MainActor static func makeExtensions() -> [any DashExtension] { [DockerIntegration(databaseFolder: IngestDatabase.folder), DockerContainersFeature()] }
+    @MainActor static func makeExtensions() -> [any DashExtension] { [DockerIntegration(), DockerContainersFeature()] }
 }
 
 /// The C entry point Dash loads (see docs/PLUGINS.md).
