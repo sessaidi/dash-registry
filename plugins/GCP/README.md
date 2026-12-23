@@ -10,8 +10,8 @@ from there. Nothing here changes Google Cloud.
 | | |
 |---|---|
 | Plugin id | `gcp` (folder `GCP`) |
-| Version | 1.9.0 |
-| Minimum DashKit | 2.6.0 |
+| Version | 1.10.0 |
+| Minimum DashKit | 2.8.0 |
 | Layer | integration (provides `gcp`) |
 | Requires | nothing |
 
@@ -115,6 +115,6 @@ TEST=1 scripts/build-plugins.sh GCP   # generate the project, run GCPPluginTests
 scripts/build-plugins.sh GCP          # build and zip without the tests
 ```
 
-The script writes `dist/gcp-1.9.0.dashplugin.zip` and regenerates `registry.json`. To try a
+The script writes `dist/gcp-1.10.0.dashplugin.zip` and regenerates `registry.json`. To try a
 build in a running Dash, copy `build/GCP/Build/Products/Release/GCPPlugin.dashplugin` into
 `~/Library/Application Support/Dash/Plugins`.
