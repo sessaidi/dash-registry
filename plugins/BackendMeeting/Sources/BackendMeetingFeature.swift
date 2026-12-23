@@ -135,11 +135,12 @@ final class BackendMeetingFeature: DashExtension {
             let markdown = Self.clean(text)
             let report = BackendReport(start: range.start, end: range.end, cycleWeeks: cycleWeeks, markdown: markdown)
             storage.insert(report)
-            try storage.save()
             writeFile(report)
             // Every report also lands in Notes, next to the other generated reports.
             _ = try? host.createNote(title: "Backend Meeting \(range.startDay) → \(range.endDay)",
                                      markdown: "# Backend Meeting \(range.startDay) → \(range.endDay)\n\n" + markdown, folder: "Reports")
+            // Last: when it fails, the file and the note have the report.
+            try storage.save()
             lastError = nil
             revision += 1
             host.emit("backend-meeting.report", from: self, title: "Backend meeting report ready (\(range.label))", detail: markdown, importance: .notable)
