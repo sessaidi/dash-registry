@@ -219,7 +219,8 @@
         "minimumDashKit": "2.8.0",
         "provides": [
           "gitlab"
-        ]
+        ],
+        "sha256": "ab97aece1ae47106dec044a2786acca5a1607916cbfab9f0d6694d98964ca6cb"
       },
       "description": "gitlab.com or self-managed: token, instance URL and watched projects.",
       "icon": "point.3.connected.trianglepath.dotted",
