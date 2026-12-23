@@ -207,12 +207,12 @@ struct PullRequestTemplatesSection: View {
 
     /// Repositories agents worked in that have no template yet.
     private var candidates: [String] {
-        let sessions = (try? agents.host?.context.fetch(FetchDescriptor<AgentSession>())) ?? []
+        let sessions = (try? agents.storage?.fetch(FetchDescriptor<AgentSession>())) ?? []
         return Array(Set(sessions.map(\.repoPath))).filter { path in !templates.contains { $0.repoPath == path } }.sorted()
     }
 
     private func add(_ path: String) {
-        guard let context = agents.host?.context, !templates.contains(where: { $0.repoPath == path }) else { return }
+        guard let context = agents.storage, !templates.contains(where: { $0.repoPath == path }) else { return }
         let task = AgentsExtension.pullRequestTask.id
         context.insert(PullRequestTemplate(repoPath: path, title: agents.ai.template(task, "title"), body: agents.ai.template(task, "body")))
         try? context.save()

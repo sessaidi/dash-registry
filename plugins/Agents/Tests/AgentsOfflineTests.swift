@@ -21,7 +21,7 @@ struct AgentsOfflineTests {
         #expect(answer["fetched"] == false && answer["refresh"] == ["fetcher": "jira.issue", "input": ["key": "KAN-12"]])
         #expect(answer["hint"]?.string?.contains("agents_start again") == true)
         #expect(atlassian.calls == ["jira_issue"])
-        #expect(try host.context.fetch(FetchDescriptor<AgentSession>()).isEmpty)
+        #expect(try host.storage.fetch(FetchDescriptor<AgentSession>()).isEmpty)
     }
 
     @Test func dashiiDoesntCloneMissingRepositories() async throws {

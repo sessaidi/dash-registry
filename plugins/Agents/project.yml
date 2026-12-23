@@ -36,7 +36,7 @@ targets:
         CFBundleExecutable: "$(EXECUTABLE_NAME)"
         DashPluginID: agents
         DashPluginVersion: "1.16.0"
-        DashKitMinimumVersion: "2.6.0"
+        DashKitMinimumVersion: "2.8.0"
     settings:
       base:
         WRAPPER_EXTENSION: dashplugin

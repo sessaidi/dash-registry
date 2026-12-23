@@ -19,7 +19,7 @@ extension AgentsExtension {
         [
             DashiiTool(name: "agents_list", description: "List coding-agent sessions with their ticket, branch, phase (planning or implementing), status and cost.") { [weak self] _ in
                 guard let self, let host else { return [] }
-                let sessions = (try? host.context.fetch(FetchDescriptor<AgentSession>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
+                let sessions = (try? storage?.fetch(FetchDescriptor<AgentSession>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
                 return .array(sessions.map(\.json))
             },
             DashiiTool(

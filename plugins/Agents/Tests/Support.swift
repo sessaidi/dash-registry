@@ -1,4 +1,5 @@
 import DashKit
+import DashKitTesting
 import ClaudeCodeKit
 import Foundation
 import SwiftData
@@ -105,10 +106,16 @@ final class FakeHost: ExtensionContext, @unchecked Sendable {
     static var alive: [FakeHost] = []
 
     init(_ extensions: [any DashExtension]) {
-        let container = try! ModelContainer(for: Schema([AgentSession.self, AgentMessage.self, PullRequestTemplate.self]), configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let container = try! ModelContainer(for: Schema([]), configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         context = ModelContext(container)
         self.extensions = extensions
     }
+
+    /// The databases extensions declare, in memory.
+    private let databases = try! TestHost()
+    func database(_ name: String, of owner: any DashExtension) throws -> ExtensionDatabase { try databases.database(name, of: owner) }
+    /// The rows of the extension under test.
+    var storage: ModelContext { extensions.compactMap { $0 as? AgentsExtension }.first!.storage! }
 
     func isEnabled(_ item: any DashExtension) -> Bool { true }
     func askDashii(_ prompt: String) {}

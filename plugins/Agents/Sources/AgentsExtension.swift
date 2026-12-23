@@ -72,17 +72,28 @@ final class AgentsExtension: DashExtension {
         model = defaults.string(forKey: "agents.model") ?? ""
     }
 
-    var models: [any PersistentModel.Type] { [AgentSession.self, AgentMessage.self, PullRequestTemplate.self] }
+    /// Its own database: Dash opens it, updates its tables and keeps copies of it.
+    var databases: [DatabaseSpec] {
+        [.owned(models: [AgentSession.self, AgentMessage.self, PullRequestTemplate.self], summary: "Agent sessions, their messages and pull request templates.")]
+    }
+    /// Where its rows are. nil until it's started, or when the database couldn't be opened
+    /// (Settings says why).
+    var storage: ModelContext? { host.flatMap { try? $0.database(of: self).context } }
+    /// The same for work that must not be lost: says so before starting it.
+    func requireStorage() throws -> ModelContext {
+        guard let host else { throw ToolError("\(name) isn't running.") }
+        return try host.database(of: self).context
+    }
     var widgets: [WidgetType] { [WidgetType(AgentsWidget.self), WidgetType(WorktreesWidget.self)] }
     func settingsView() -> AnyView { AnyView(AgentsSettingsView(agents: self)) }
 
     func start(host: any ExtensionContext) {
         self.host = host
         // Processes don't survive a relaunch.
-        for session in (try? host.context.fetch(FetchDescriptor<AgentSession>(predicate: #Predicate { $0.status == "running" }))) ?? [] {
+        for session in (try? storage?.fetch(FetchDescriptor<AgentSession>(predicate: #Predicate { $0.status == "running" }))) ?? [] {
             session.status = "idle"
         }
-        try? host.context.save()
+        try? storage?.save()
         // Worktrees: rescanned every 5 minutes (local git; remotes fetched every 30).
         worktreeLoop?.cancel()
         worktreeLoop = Task { [weak self] in
@@ -132,7 +143,7 @@ final class AgentsExtension: DashExtension {
     }
 
     func session(_ id: UUID) -> AgentSession? {
-        try? host?.context.fetch(FetchDescriptor<AgentSession>(predicate: #Predicate { $0.id == id })).first
+        try? storage?.fetch(FetchDescriptor<AgentSession>(predicate: #Predicate { $0.id == id })).first
     }
 
     func isRunning(_ id: UUID) -> Bool { running.contains(id) }
@@ -282,6 +293,7 @@ final class AgentsExtension: DashExtension {
     /// `offline` start (Dashii's) only uses what's on the Mac and in Dash.
     func start(issueKey: String, repoPath explicitRepo: String? = nil, offline: Bool = false) async throws -> AgentSession {
         guard let host else { throw ToolError("Agents are not ready.") }
+        let storage = try requireStorage()
         let key = issueKey.uppercased()
         let project = String(key.split(separator: "-").first ?? "")
         guard let reference = explicitRepo ?? repoMap[project] else {
@@ -305,8 +317,8 @@ final class AgentsExtension: DashExtension {
         }
 
         let session = AgentSession(issueKey: key, title: summary, repoPath: repoPath, worktreePath: worktree.path, branch: branch, baseRef: base)
-        host.context.insert(session)
-        try host.context.save()
+        storage.insert(session)
+        try storage.save()
 
         let ticket = Self.ticketText(detail: detail, key: key, summary: summary)
         send(session, message: Self.planPrompt(key: key, summary: summary, ticket: ticket, branch: branch, base: base),
@@ -410,7 +422,7 @@ final class AgentsExtension: DashExtension {
         processes[sessionID] = nil
         running.remove(sessionID)
         if let session = session(sessionID), session.status == "running" { session.status = "idle" }
-        try? host?.context.save()
+        try? storage?.save()
     }
 
     /// Records one CLI message in the transcript and updates the session's state.
@@ -454,10 +466,10 @@ final class AgentsExtension: DashExtension {
 
     func append(_ session: AgentSession, role: String, text: String) {
         guard let host else { return }
-        host.context.insert(AgentMessage(sessionID: session.id, sequence: session.nextSequence, role: role, text: text))
+        storage?.insert(AgentMessage(sessionID: session.id, sequence: session.nextSequence, role: role, text: text))
         session.nextSequence += 1
         session.updatedAt = .now
-        try? host.context.save()
+        try? storage?.save()
     }
 
     func fail(_ session: AgentSession, _ error: Error) {
@@ -469,7 +481,7 @@ final class AgentsExtension: DashExtension {
 
     func messages(_ sessionID: UUID) -> [AgentMessage] {
         let descriptor = FetchDescriptor<AgentMessage>(predicate: #Predicate { $0.sessionID == sessionID }, sortBy: [SortDescriptor(\.sequence)])
-        return (try? host?.context.fetch(descriptor)) ?? []
+        return (try? storage?.fetch(descriptor)) ?? []
     }
 
     /// The ticket's browse URL on the connected Jira site.
@@ -479,7 +491,7 @@ final class AgentsExtension: DashExtension {
 
     /// The repository's own PR template, if the user set one; otherwise the global one applies.
     func pullRequestTemplate(for repoPath: String) -> PullRequestTemplate? {
-        try? host?.context.fetch(FetchDescriptor<PullRequestTemplate>(predicate: #Predicate { $0.repoPath == repoPath })).first
+        try? storage?.fetch(FetchDescriptor<PullRequestTemplate>(predicate: #Predicate { $0.repoPath == repoPath })).first
     }
 
     /// Renders the PR title and description for review. Nothing leaves the Mac until the user

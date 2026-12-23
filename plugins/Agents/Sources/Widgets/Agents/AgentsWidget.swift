@@ -37,7 +37,7 @@ struct AgentsWidget: DashboardWidget {
     }
 
     static func snapshot(config: Config, context: WidgetContext) async -> JSONValue {
-        let sessions = (try? context.host.context.fetch(FetchDescriptor<AgentSession>())) ?? []
+        let sessions = (try? context.host.ext(AgentsExtension.self)?.storage?.fetch(FetchDescriptor<AgentSession>())) ?? []
         return .array(sessions.filter { config.showFinished || $0.prURL == nil }.map(\.json))
     }
 }

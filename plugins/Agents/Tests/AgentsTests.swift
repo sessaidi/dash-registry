@@ -17,7 +17,7 @@ struct AgentsExtensionTests {
         #expect(agents.requires == ["atlassian"] && agents.optional == ["github"])
         #expect(agents.metadata.version == "1.16.0" && agents.metadata.minimumDashKit == "2.6.0" && agents.metadata.category == .ai)
         #expect(agents.storagePrefix == "agents")
-        #expect(agents.models.map { String(describing: $0) } == ["AgentSession", "AgentMessage", "PullRequestTemplate"])
+        #expect(agents.databases.flatMap(\.models).map { String(describing: $0) } == ["AgentSession", "AgentMessage", "PullRequestTemplate"])
         #expect(agents.widgets.map(\.kind) == ["agents.sessions", "agents.worktrees"])
         #expect(agents.tools.map(\.name) == ["agents_list", "agents_start", "agents_open", "agents_send", "agents_read",
                                              "worktrees_list", "worktrees_for_branch", "worktree_link"])
@@ -186,9 +186,9 @@ struct AgentsExtensionTests {
         stale.status = "running"
         let failed = AgentSession(issueKey: "X-2", title: "t", repoPath: "/r", worktreePath: "/w", branch: "b", baseRef: "origin/main")
         failed.status = "failed"
-        host.context.insert(stale)
-        host.context.insert(failed)
-        try host.context.save()
+        host.storage.insert(stale)
+        host.storage.insert(failed)
+        try host.storage.save()
         agents.start(host: host)
         #expect(stale.status == "idle" && failed.status == "failed")
         #expect(agents.session(stale.id) === stale)
@@ -198,18 +198,18 @@ struct AgentsExtensionTests {
     @Test func storeCountsAndDeletesAgentModels() throws {
         // Port of Dash's FoundationTests.dataSummaryCountsAndDeletesAnExtensionsModels, on the plugin's own models.
         let (_, host) = makeAgents()
-        host.context.insert(AgentSession(issueKey: "X-1", title: "t", repoPath: "/r", worktreePath: "/w", branch: "b", baseRef: "origin/main"))
-        try host.context.save()
-        #expect(try host.context.fetchCount(FetchDescriptor<AgentSession>()) == 1)
-        try host.context.delete(model: AgentSession.self)
-        try host.context.delete(model: AgentMessage.self)
-        #expect(try host.context.fetchCount(FetchDescriptor<AgentSession>()) == 0)
+        host.storage.insert(AgentSession(issueKey: "X-1", title: "t", repoPath: "/r", worktreePath: "/w", branch: "b", baseRef: "origin/main"))
+        try host.storage.save()
+        #expect(try host.storage.fetchCount(FetchDescriptor<AgentSession>()) == 1)
+        try host.storage.delete(model: AgentSession.self)
+        try host.storage.delete(model: AgentMessage.self)
+        #expect(try host.storage.fetchCount(FetchDescriptor<AgentSession>()) == 0)
     }
 
     @Test func transcriptFollowsCLIMessages() throws {
         let (agents, host) = makeAgents()
         let session = AgentSession(issueKey: "KAN-7", title: "t", repoPath: "/r", worktreePath: "/w", branch: "b", baseRef: "origin/main")
-        host.context.insert(session)
+        host.storage.insert(session)
         agents.append(session, role: "user", text: "Plan KAN-7 with extreme TDD.")
 
         agents.handle(try cliMessage(#"{"type":"system","subtype":"init","session_id":"cli-1"}"#), session: session)
@@ -242,7 +242,7 @@ struct AgentsExtensionTests {
     @Test func failureMarksTheSessionAndAlerts() throws {
         let (agents, host) = makeAgents()
         let session = AgentSession(issueKey: "KAN-8", title: "t", repoPath: "/r", worktreePath: "/w", branch: "b", baseRef: "origin/main")
-        host.context.insert(session)
+        host.storage.insert(session)
         agents.fail(session, ToolError("boom"))
         #expect(session.status == "failed" && session.lastError == "boom")
         #expect(agents.messages(session.id).map(\.role) == ["error"])
@@ -266,8 +266,8 @@ struct AgentsExtensionTests {
         let older = AgentSession(issueKey: "A-1", title: "old", repoPath: "/r", worktreePath: "/w", branch: "a-1", baseRef: "origin/main")
         older.updatedAt = .distantPast
         let newer = AgentSession(issueKey: "A-2", title: "new", repoPath: "/r", worktreePath: "/w", branch: "a-2", baseRef: "origin/main")
-        host.context.insert(older)
-        host.context.insert(newer)
+        host.storage.insert(older)
+        host.storage.insert(newer)
         for index in 0..<5 { agents.append(newer, role: index.isMultiple(of: 2) ? "user" : "assistant", text: "m\(index)") }
 
         let list = try #require(agents.tools.first { $0.name == "agents_list" })
@@ -319,8 +319,8 @@ struct AgentsExtensionTests {
     @Test func repositoryTemplateOverridesTheGlobalOne() throws {
         let (agents, host) = makeAgents()
         #expect(agents.pullRequestTemplate(for: "/r") == nil)
-        host.context.insert(PullRequestTemplate(repoPath: "/r", title: "{{issue_key}}: {{issue_title}}", body: "Fixes {{issue_key}}"))
-        try host.context.save()
+        host.storage.insert(PullRequestTemplate(repoPath: "/r", title: "{{issue_key}}: {{issue_title}}", body: "Fixes {{issue_key}}"))
+        try host.storage.save()
         #expect(agents.pullRequestTemplate(for: "/r")?.title == "{{issue_key}}: {{issue_title}}")
         #expect(agents.pullRequestTemplate(for: "/other") == nil)
     }
@@ -339,9 +339,9 @@ struct AgentsExtensionTests {
         let open = AgentSession(issueKey: "A-1", title: "t", repoPath: "/r", worktreePath: "/w", branch: "b", baseRef: "origin/main")
         let done = AgentSession(issueKey: "A-2", title: "t", repoPath: "/r", worktreePath: "/w", branch: "b", baseRef: "origin/main")
         done.prURL = "https://github.com/acme/api/pull/1"
-        host.context.insert(open)
-        host.context.insert(done)
-        try host.context.save()
+        host.storage.insert(open)
+        host.storage.insert(done)
+        try host.storage.save()
         let context = WidgetContext(widgetID: UUID(), host: host)
         #expect(await AgentsWidget.snapshot(config: .init(showFinished: true), context: context).array?.count == 2)
         #expect(await AgentsWidget.snapshot(config: .init(showFinished: false), context: context).array?.compactMap { $0["issue"]?.string } == ["A-1"])

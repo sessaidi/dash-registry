@@ -12,7 +12,7 @@ struct AgentSuggestionTests {
             session.status = status
             session.phase = phase
             session.prURL = pr
-            host.context.insert(session)
+            host.storage.insert(session)
         }
         session("A-1", status: "failed", phase: "implementing")
         session("A-2", status: "idle", phase: "planning")

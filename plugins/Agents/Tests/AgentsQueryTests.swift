@@ -11,9 +11,9 @@ struct AgentsQueryTests {
         let done = AgentSession(issueKey: "KAN-2", title: "Docs", repoPath: "/r", worktreePath: "/w2", branch: "KAN-2-docs", baseRef: "origin/main")
         done.prURL = "https://github.com/acme/api/pull/9"
         done.costUSD = 2.5
-        host.context.insert(planning)
-        host.context.insert(done)
-        try host.context.save()
+        host.storage.insert(planning)
+        host.storage.insert(done)
+        try host.storage.save()
 
         let rows = try await #require(agents.datasets.first { $0.name == "agents" }).rows(nil)
         #expect(Set(rows.compactMap { $0["issue_key"]?.string }) == ["KAN-1", "KAN-2"])

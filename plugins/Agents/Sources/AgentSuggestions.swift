@@ -5,7 +5,7 @@ import SwiftData
 /// Home suggestions from the agent sessions already stored.
 extension AgentsExtension {
     var suggestions: [Suggestion] {
-        guard let context = host?.context else { return [] }
+        guard let context = storage else { return [] }
         let sessions = (try? context.fetch(FetchDescriptor<AgentSession>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
         var result: [Suggestion] = []
         for session in sessions where session.prURL == nil {

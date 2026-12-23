@@ -36,7 +36,7 @@ extension AgentsExtension {
     var datasets: [QueryDataset] {
         [QueryDataset(name: "agents", aliases: ["sessions"], summary: "Dashii agent sessions on Jira tickets (newest first).",
                       fields: AgentSession.queryFields) { [weak self] _ in
-            guard let context = self?.host?.context else { return [] }
+            guard let context = self?.storage else { return [] }
             return ((try? context.fetch(FetchDescriptor<AgentSession>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []).map(\.queryRow)
         }]
     }
