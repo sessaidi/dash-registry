@@ -198,7 +198,8 @@
         "minimumDashKit": "2.8.0",
         "provides": [
           "github"
-        ]
+        ],
+        "sha256": "5093c029ea3169767dceb91c23224abf5969cbd1bb7312f29136e6120bb03ec0"
       },
       "description": "GitHub account, API URL and the repositories you watch.",
       "icon": "chevron.left.forwardslash.chevron.right",
