@@ -9,8 +9,8 @@ and posts activity when a monitor starts alerting.
 | | |
 |---|---|
 | Plugin id | `datadog` |
-| Version | 1.9.0 |
-| Minimum DashKit | 2.6.0 |
+| Version | 1.10.0 |
+| Minimum DashKit | 2.8.0 |
 | Layers | integration (provides `datadog`), feature `datadog-monitors` (requires `datadog`) |
 
 ## Setup
