@@ -79,7 +79,8 @@
         "minimumDashKit": "2.8.0",
         "provides": [
           "backend-meeting"
-        ]
+        ],
+        "sha256": "6f0b6f8ad1b5fe50d7bde469b698852f8c83370909476b73b0d3202b7aa97b18"
       },
       "description": "Your highlights for the backend meeting: PRs, tickets and activity since the last report (1\u201310 week cycles), grouped into themes.",
       "icon": "person.2.wave.2",
