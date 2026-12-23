@@ -286,7 +286,8 @@
         "minimumDashKit": "2.8.0",
         "provides": [
           "pull-requests"
-        ]
+        ],
+        "sha256": "ea4e745f98a1712074f97a879fccf82d7e093aa55aa98c40cfc73ff1646379d9"
       },
       "description": "Open PRs on watched repos with automatic Claude reviews.",
       "icon": "arrow.triangle.pull",
