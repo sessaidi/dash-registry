@@ -310,7 +310,8 @@
         "minimumDashKit": "2.8.0",
         "provides": [
           "releases"
-        ]
+        ],
+        "sha256": "0be2fe3cf216d0e296d33c5841fa0153187060b2e0176ef0e62b9a80135313d3"
       },
       "description": "A native release timeline from your repositories' git tags: trains, builds, hotfixes, what each release shipped and what was live when.",
       "icon": "point.bottomleft.forward.to.point.topright.scurvepath",
