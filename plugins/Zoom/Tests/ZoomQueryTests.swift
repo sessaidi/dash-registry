@@ -14,9 +14,9 @@ struct ZoomQueryTests {
         standup.endedAt = standup.startedAt.addingTimeInterval(15 * 60)
         let retro = MeetingRecord(title: "Sprint retro")
         retro.participants = ["Sadik"]
-        host.context.insert(standup)
-        host.context.insert(retro)
-        try host.context.save()
+        host.storage.insert(standup)
+        host.storage.insert(retro)
+        try host.storage.save()
 
         let rows = try await #require(zoom.datasets.first { $0.name == "meetings" }).rows(nil)
         let row = try #require(rows.first { $0["title"] == "Backend standup" })

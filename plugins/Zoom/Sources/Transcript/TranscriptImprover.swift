@@ -19,7 +19,7 @@ extension ZoomExtension {
 
     func meetingSpeakers(_ meetingID: UUID) -> [MeetingSpeaker] {
         let descriptor = FetchDescriptor<MeetingSpeaker>(predicate: #Predicate { $0.meetingID == meetingID })
-        return ((try? host?.context.fetch(descriptor)) ?? []).sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        return ((try? storage?.fetch(descriptor)) ?? []).sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
     /// The voices whose names are Dashii's guesses.
@@ -62,37 +62,37 @@ extension ZoomExtension {
         let meetingID = meeting.id
         for segment in segments(meetingID) {
             switch segment.source {
-            case "final": host.context.delete(segment)
+            case "final": storage?.delete(segment)
             case "audio", "inferred": segment.source = "live"
             default: break
             }
         }
-        for speaker in meetingSpeakers(meetingID) { host.context.delete(speaker) }
+        for speaker in meetingSpeakers(meetingID) { storage?.delete(speaker) }
 
         let voices = TranscriptBuilder.voices(lines)
-        let saved = ((try? host.context.fetch(FetchDescriptor<VoiceProfile>())) ?? []).map { (name: $0.name, voiceprint: $0.voiceprint) }
+        let saved = ((try? storage?.fetch(FetchDescriptor<VoiceProfile>())) ?? []).map { (name: $0.name, voiceprint: $0.voiceprint) }
         let recognised = VoiceMatcher.match(diarization.voiceprints.filter { voices.contains($0.key) }, against: saved.filter { $0.name != myName })
         var names = [TranscriptBuilder.me: myName, "": MeetingRecorder.othersSpeaker]
         let mine = lines.filter { $0.label == TranscriptBuilder.me }
         if !mine.isEmpty {
-            host.context.insert(MeetingSpeaker(meetingID: meetingID, label: TranscriptBuilder.me, name: myName, nameSource: "me",
+            storage?.insert(MeetingSpeaker(meetingID: meetingID, label: TranscriptBuilder.me, name: myName, nameSource: "me",
                                                seconds: mine.reduce(0) { $0 + $1.end - $1.start }))
         }
         for (index, label) in voices.enumerated() {
             let name = recognised[label]
             names[label] = name ?? Self.unnamedVoice(index)
             let seconds = diarization.turns.filter { $0.speaker == label }.reduce(0) { $0 + $1.end - $1.start }
-            host.context.insert(MeetingSpeaker(meetingID: meetingID, label: label, name: name ?? "", nameSource: name == nil ? "" : "voice",
+            storage?.insert(MeetingSpeaker(meetingID: meetingID, label: label, name: name ?? "", nameSource: name == nil ? "" : "voice",
                                                seconds: seconds, voiceprint: diarization.voiceprints[label] ?? []))
         }
         for line in lines {
             let segment = TranscriptSegment(meetingID: meetingID, speaker: names[line.label] ?? MeetingRecorder.othersSpeaker, text: line.text, source: "final")
             segment.speakerLabel = line.label
             segment.createdAt = meeting.startedAt.addingTimeInterval(line.start)
-            host.context.insert(segment)
+            storage?.insert(segment)
         }
         meeting.improvedAt = .now
-        try? host.context.save()
+        try? storage?.save()
     }
 
     /// "Speaker 1", "Speaker 2"… in the order the voices first speak.
@@ -108,21 +108,21 @@ extension ZoomExtension {
         for segment in segments(meetingID) where segment.source == "final" && segment.speakerLabel == label { segment.speaker = name }
         let voiceprint = speaker.voiceprint
         if label != TranscriptBuilder.me, !voiceprint.isEmpty {
-            let profile = try? host.context.fetch(FetchDescriptor<VoiceProfile>(predicate: #Predicate { $0.name == name })).first
-            if let profile { profile.add(voiceprint) } else { host.context.insert(VoiceProfile(name: name, voiceprint: voiceprint)) }
+            let profile = try? storage?.fetch(FetchDescriptor<VoiceProfile>(predicate: #Predicate { $0.name == name })).first
+            if let profile { profile.add(voiceprint) } else { storage?.insert(VoiceProfile(name: name, voiceprint: voiceprint)) }
         }
-        try? host.context.save()
+        try? storage?.save()
     }
 
     /// The names of the voices later meetings recognise.
     var savedVoices: [String] {
-        ((try? host?.context.fetch(FetchDescriptor<VoiceProfile>(sortBy: [SortDescriptor(\.name)]))) ?? []).map(\.name)
+        ((try? storage?.fetch(FetchDescriptor<VoiceProfile>(sortBy: [SortDescriptor(\.name)]))) ?? []).map(\.name)
     }
 
     func forgetVoices() {
         guard let host else { return }
-        try? host.context.delete(model: VoiceProfile.self)
-        try? host.context.save()
+        try? storage?.delete(model: VoiceProfile.self)
+        try? storage?.save()
     }
 
     /// Applies Dashii's guesses for voices nobody named yet ("Speaker 2" → a participant).

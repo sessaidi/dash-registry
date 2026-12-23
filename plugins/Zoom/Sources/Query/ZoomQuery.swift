@@ -39,7 +39,7 @@ extension ZoomExtension {
     var datasets: [QueryDataset] {
         [QueryDataset(name: "meetings", aliases: ["calls"], summary: "Zoom meetings Dash transcribed, with summary, decisions and action items (newest first).",
                       fields: MeetingRecord.queryFields) { [weak self] _ in
-            guard let context = self?.host?.context else { return [] }
+            guard let context = self?.storage else { return [] }
             return ((try? context.fetch(FetchDescriptor<MeetingRecord>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)]))) ?? []).map(\.queryRow)
         }]
     }

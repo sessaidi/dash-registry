@@ -6,7 +6,7 @@ import SwiftData
 /// said or written in them are linked by Dash).
 extension ZoomExtension {
     var knowledge: [KnowledgeEntity] {
-        guard let context = host?.context else { return [] }
+        guard let context = storage else { return [] }
         return ((try? context.fetch(FetchDescriptor<MeetingRecord>())) ?? []).map { meeting in
             var text = meeting.summary
             if !meeting.decisions.isEmpty { text += "\n\nDecisions:\n" + meeting.decisions.map { "- \($0)" }.joined(separator: "\n") }
@@ -21,11 +21,11 @@ extension ZoomExtension {
     /// Meetings per day, and hours spent in them.
     var activitySeries: [ActivitySeries] {
         [ActivitySeries(id: "meetings", title: "Meetings", unit: "meetings", systemImage: "video") { [weak self] interval in
-            let meetings = (try? self?.host?.context.fetch(FetchDescriptor<MeetingRecord>())) ?? []
+            let meetings = (try? self?.storage?.fetch(FetchDescriptor<MeetingRecord>())) ?? []
             return ActivitySeries.countPerDay(meetings.map(\.startedAt), in: interval)
          },
          ActivitySeries(id: "hours", title: "Hours in meetings", unit: "h", systemImage: "clock") { [weak self] interval in
-            let meetings = (try? self?.host?.context.fetch(FetchDescriptor<MeetingRecord>())) ?? []
+            let meetings = (try? self?.storage?.fetch(FetchDescriptor<MeetingRecord>())) ?? []
             return ActivitySeries.sumPerDay(meetings.compactMap { meeting in
                 meeting.endedAt.map { (meeting.startedAt, $0.timeIntervalSince(meeting.startedAt) / 3600) }
             }, in: interval)

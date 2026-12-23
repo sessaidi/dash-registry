@@ -140,7 +140,7 @@ struct FinalTranscriptTests {
         #expect(zoom.meetingSpeakers(second.id).first { $0.label == "S1" }?.nameSource == "voice")
 
         zoom.rename("S1", in: second.id, to: "Grace Hopper")
-        let profiles = try host.context.fetch(FetchDescriptor<VoiceProfile>())
+        let profiles = try host.storage.fetch(FetchDescriptor<VoiceProfile>())
         #expect(profiles.map(\.name) == ["Grace Hopper"] && profiles.first?.meetings == 2)
         #expect(zoom.savedVoices == ["Grace Hopper"])
         zoom.forgetVoices()

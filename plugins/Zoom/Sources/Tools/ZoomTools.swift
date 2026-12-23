@@ -11,7 +11,7 @@ extension ZoomExtension {
         if let meeting = currentMeeting { return meeting }
         var descriptor = FetchDescriptor<MeetingRecord>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
         descriptor.fetchLimit = 1
-        guard let latest = try host?.context.fetch(descriptor).first else { throw ToolError("No meetings recorded yet.") }
+        guard let latest = try storage?.fetch(descriptor).first else { throw ToolError("No meetings recorded yet.") }
         return latest
     }
 
@@ -26,7 +26,7 @@ extension ZoomExtension {
                 guard let self, let host else { return [] }
                 var descriptor = FetchDescriptor<MeetingRecord>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
                 descriptor.fetchLimit = 30
-                return .array(((try? host.context.fetch(descriptor)) ?? []).map(\.json))
+                return .array(((try? storage?.fetch(descriptor)) ?? []).map(\.json))
             },
             DashiiTool(
                 name: "meeting_transcript",

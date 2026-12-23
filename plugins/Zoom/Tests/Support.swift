@@ -1,4 +1,5 @@
 import DashKit
+import DashKitTesting
 import Foundation
 import SwiftData
 
@@ -40,11 +41,16 @@ final class FakeHost: ExtensionContext, @unchecked Sendable {
     private(set) var askedDashii: [String] = []
 
     init(_ extensions: [any DashExtension] = []) {
-        let container = try! ModelContainer(
-            for: Schema([MeetingRecord.self, TranscriptSegment.self, MeetingSpeaker.self, VoiceProfile.self]), configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let container = try! ModelContainer(for: Schema([]), configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         context = ModelContext(container)
         self.extensions = extensions
     }
+
+    /// The databases extensions declare, in memory.
+    private let databases = try! TestHost()
+    func database(_ name: String, of owner: any DashExtension) throws -> ExtensionDatabase { try databases.database(name, of: owner) }
+    /// The rows of the extension under test.
+    var storage: ModelContext { extensions.compactMap { $0 as? ZoomExtension }.first!.storage! }
 
     func isEnabled(_ item: any DashExtension) -> Bool { true }
     func askDashii(_ prompt: String) { askedDashii.append(prompt) }
@@ -72,13 +78,13 @@ func makeZoom(myName: String = "Sadik", summarizeOnStop: Bool = false) -> (ZoomE
 func insertMeeting(_ host: FakeHost, title: String, startedAt: Date, lines: [(seconds: Double, speaker: String, text: String)] = []) -> MeetingRecord {
     let meeting = MeetingRecord(title: title)
     meeting.startedAt = startedAt
-    host.context.insert(meeting)
+    host.storage.insert(meeting)
     for line in lines {
         let segment = TranscriptSegment(meetingID: meeting.id, speaker: line.speaker, text: line.text)
         segment.createdAt = startedAt.addingTimeInterval(line.seconds)
-        host.context.insert(segment)
+        host.storage.insert(segment)
     }
-    try! host.context.save()
+    try! host.storage.save()
     return meeting
 }
 

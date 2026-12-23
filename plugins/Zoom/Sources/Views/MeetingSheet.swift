@@ -135,9 +135,9 @@ struct MeetingSheet: View {
                 Spacer()
                 Button(recording == nil ? "Delete" : "Delete and Trash Recording", role: .destructive) {
                     if let recording { try? FileManager.default.trashItem(at: recording, resultingItemURL: nil) }
-                    for segment in segments { host.context.delete(segment) }
-                    host.context.delete(meeting)
-                    try? host.context.save()
+                    for segment in segments { zoom?.storage?.delete(segment) }
+                    zoom?.storage?.delete(meeting)
+                    try? zoom?.storage?.save()
                     dismiss()
                 }
             }

@@ -16,7 +16,7 @@ struct ZoomExtensionTests {
         #expect(zoom.requires.isEmpty)
         #expect(zoom.widgets.map(\.kind) == ["zoom.meeting", "zoom.upcoming"])
         #expect(zoom.tools.map(\.name) == ["zoom_upcoming_meetings", "meetings_list", "meeting_transcript", "meeting_speakers", "meeting_participants", "meeting_summarize"])
-        #expect(zoom.models.count == 4)
+        #expect(zoom.databases.flatMap(\.models).count == 4)
         #expect(ZoomPlugin.makeExtensions().map(\.id) == ["zoom"])
     }
 
@@ -131,7 +131,7 @@ struct ZoomExtensionTests {
         let meetingID = try #require(zoom.beginMeeting())
         await zoom.stopRecording()
         #expect(zoom.meeting(meetingID) == nil)
-        #expect(try host.context.fetchCount(FetchDescriptor<MeetingRecord>()) == 0)
+        #expect(try host.storage.fetchCount(FetchDescriptor<MeetingRecord>()) == 0)
     }
 
     @Test func aRecordingYouStartedOnlyStopsWhenYouSaySo() async throws {

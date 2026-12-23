@@ -119,7 +119,18 @@ final class ZoomExtension: DashExtension {
         reminderMinutes = defaults.object(forKey: "zoom.reminderMinutes") as? Int ?? 2
     }
 
-    var models: [any PersistentModel.Type] { [MeetingRecord.self, TranscriptSegment.self, MeetingSpeaker.self, VoiceProfile.self] }
+    /// Its own database: Dash opens it, updates its tables and keeps copies of it.
+    var databases: [DatabaseSpec] {
+        [.owned(models: [MeetingRecord.self, TranscriptSegment.self, MeetingSpeaker.self, VoiceProfile.self], summary: "Meetings, transcripts, speakers and the voices you named.")]
+    }
+    /// Where its rows are. nil until it's started, or when the database couldn't be opened
+    /// (Settings says why).
+    var storage: ModelContext? { host.flatMap { try? $0.database(of: self).context } }
+    /// The same for work that must not be lost: says so before starting it.
+    func requireStorage() throws -> ModelContext {
+        guard let host else { throw ToolError("\(name) isn't running.") }
+        return try host.database(of: self).context
+    }
     var widgets: [WidgetType] { [WidgetType(MeetingWidget.self), WidgetType(UpcomingMeetingsWidget.self)] }
     func settingsView() -> AnyView { AnyView(ZoomSettingsView(zoom: self)) }
 
@@ -241,12 +252,12 @@ final class ZoomExtension: DashExtension {
     }
 
     func meeting(_ id: UUID) -> MeetingRecord? {
-        try? host?.context.fetch(FetchDescriptor<MeetingRecord>(predicate: #Predicate { $0.id == id })).first
+        try? storage?.fetch(FetchDescriptor<MeetingRecord>(predicate: #Predicate { $0.id == id })).first
     }
 
     func segments(_ meetingID: UUID) -> [TranscriptSegment] {
         let descriptor = FetchDescriptor<TranscriptSegment>(predicate: #Predicate { $0.meetingID == meetingID }, sortBy: [SortDescriptor(\.createdAt)])
-        return (try? host?.context.fetch(descriptor)) ?? []
+        return (try? storage?.fetch(descriptor)) ?? []
     }
 
     /// Explains and requests the macOS permissions recording needs. Returns false if capture can't start.
@@ -332,6 +343,12 @@ final class ZoomExtension: DashExtension {
     @discardableResult
     func beginMeeting(automatically: Bool = false) -> UUID? {
         guard let host, !isRecording else { return nil }
+        // Nowhere to keep the transcript: better not to start than to lose it.
+        let storage: ModelContext
+        do { storage = try requireStorage() } catch {
+            lastError = error.localizedDescription
+            return nil
+        }
         isRecording = true
         startedAutomatically = automatically
         missedMeetingChecks = 0
@@ -343,8 +360,8 @@ final class ZoomExtension: DashExtension {
         let meeting = MeetingRecord(title: event?.title ?? "Zoom meeting \(Date.now.formatted(date: .abbreviated, time: .shortened))")
         if event != nil { namedFromCalendar.insert(meeting.id) }
         meeting.participants = participants
-        host.context.insert(meeting)
-        try? host.context.save()
+        storage.insert(meeting)
+        try? storage.save()
         currentMeetingID = meeting.id
         seenCaptions = []
         host.emit("meeting.started", from: self, title: saveAudio ? "Recording a Zoom meeting" : "Transcribing a Zoom meeting", detail: participants.joined(separator: ", "), importance: .notable)
@@ -368,7 +385,7 @@ final class ZoomExtension: DashExtension {
         host?.emit("meeting.ended", from: self, title: "Meeting ended: \(meeting.title)",
                    detail: "\(reason) \(meeting.participants.count) participants" + (meeting.recordingPath.map { ", saved to \(URL(filePath: $0).lastPathComponent)" } ?? ""),
                    importance: .notable)
-        try? host?.context.save()
+        try? storage?.save()
         if let file, improveAfterMeeting {
             do { try await improveTranscript(meeting, audio: file, automatically: true) } catch {
                 lastError = "The final transcript failed: \(error.localizedDescription)"
@@ -377,8 +394,8 @@ final class ZoomExtension: DashExtension {
         }
         if temporary, let file { try? FileManager.default.removeItem(at: file) }
         if segments(meeting.id).isEmpty, meeting.recordingPath == nil {
-            host?.context.delete(meeting)
-            try? host?.context.save()
+            storage?.delete(meeting)
+            try? storage?.save()
         } else if summarizeOnStop {
             try? await summarize(meeting)
         }
@@ -391,10 +408,10 @@ final class ZoomExtension: DashExtension {
         for line in lines {
             let key = "\(line.speaker)|\(line.text)"
             guard seenCaptions.insert(key).inserted else { continue }
-            host.context.insert(TranscriptSegment(meetingID: meetingID, speaker: line.speaker, text: line.text, source: "captions"))
+            storage?.insert(TranscriptSegment(meetingID: meetingID, speaker: line.speaker, text: line.text, source: "captions"))
             added = true
         }
-        if added { try? host.context.save() }
+        if added { try? storage?.save() }
     }
 
     /// The transcript to read: the final one when the recording was transcribed again; otherwise
@@ -429,8 +446,8 @@ final class ZoomExtension: DashExtension {
     }
 
     func add(_ segment: MeetingRecorder.Segment, to meetingID: UUID) {
-        host?.context.insert(TranscriptSegment(meetingID: meetingID, speaker: segment.speaker, text: segment.text))
-        try? host?.context.save()
+        storage?.insert(TranscriptSegment(meetingID: meetingID, speaker: segment.speaker, text: segment.text))
+        try? storage?.save()
     }
 
     /// "[03:15] Ada: …" per line; `numbered` adds "[n] " (Dashii refers to lines by it). A name
@@ -483,6 +500,6 @@ final class ZoomExtension: DashExtension {
         meeting.actionItems = (try? result["action_items"]?.decode([MeetingRecord.ActionItem].self)) ?? []
         host.emit("meeting.summarized", from: self, title: "Summary ready: \(meeting.title)",
                   detail: "\(meeting.decisions.count) decisions, \(meeting.actionItems.count) action items", importance: .notable)
-        try? host.context.save()
+        try? storage?.save()
     }
 }
