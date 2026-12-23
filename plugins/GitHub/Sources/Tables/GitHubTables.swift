@@ -4,12 +4,13 @@ import Ingestor
 import SwiftData
 
 extension GitHubIntegration {
-    /// For features that read the tables (`IngestDatabase.reading`): the file and its schema
-    /// version. Absent while the tables are only in memory.
-    var databaseExport: JSONValue? {
-        guard let databaseFolder, database != nil else { return nil }
-        return ["name": .string(GitHubSchema.name), "folder": .string(databaseFolder.path()), "schema": .number(Double(GitHubSchema.version))]
+    /// Its tables: a database Dash opens and hands over at start. Shared: features read it.
+    var databases: [DatabaseSpec] {
+        [.mirror(version: GitHubSchema.version, models: GitHubSchema.models, shared: true, summary: "Pull requests and workflow runs Dash fetched.")]
     }
+
+    /// Where the tables are, for features built before DashKit 2.8 (`host.reading` since).
+    var databaseExport: JSONValue? { database?.export(version: GitHubSchema.version) }
 
     /// The tables, the resources that fill them, and how a stored item fills a row.
     var ingestTables: [IngestTable] {
@@ -46,9 +47,9 @@ extension GitHubIntegration {
     }
 
     /// Opens `github.store` (made again, then rebuilt from the cache, when it can't be opened).
-    func openDatabase() {
+    func openDatabase(_ host: any ExtensionContext) {
         do {
-            database = try IngestDatabase(name: GitHubSchema.name, models: GitHubSchema.models, folder: databaseFolder, inMemory: databaseFolder == nil)
+            database = IngestDatabase(try host.database("mirror", of: self))
             try ingestor.syncTables()
         } catch {
             database = nil

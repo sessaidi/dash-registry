@@ -422,15 +422,17 @@ struct GitHubFetchTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let defaults = UserDefaults(suiteName: "gh-db-\(UUID())")!
         defaults.set("https://\(stub)", forKey: "github.api")
-        let github = GitHubIntegration(defaults: defaults, token: { "t0ken" }, session: StubHTTP.session, databaseFolder: folder)
+        let github = GitHubIntegration(defaults: defaults, token: { "t0ken" }, session: StubHTTP.session)
         let dash = try TestHost([github])
+        dash.databaseFolder = folder
         dash.start([github])
         serve([Self.repo + "/pulls": "[\(Self.pr)]"])
         _ = try await dash.fetch("github.pulls", ["repo": "acme/billing-api"])
 
         let export = try #require(github.exports["database"])
-        #expect(export["name"] == "github" && export["schema"] == .number(Double(GitHubSchema.version)))
-        let reader = try #require(IngestDatabase.reading(name: "github", models: GitHubSchema.models, folder: URL(filePath: export["folder"]?.string ?? "")))
+        #expect(export["name"] == "mirror" && export["schema"] == .number(Double(GitHubSchema.version)))
+        #expect(IngestDatabase.reading(name: "mirror", models: GitHubSchema.models, folder: URL(filePath: export["folder"]?.string ?? "")) != nil)
+        let reader = try #require(dash.reading("github", "mirror", models: GitHubSchema.models, versions: GitHubSchema.version...GitHubSchema.version))
         #expect(try reader.context.fetch(FetchDescriptor<GitHubPull>()).map(\.rowKey) == ["acme/billing-api#7"])
     }
 }
