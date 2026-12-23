@@ -177,7 +177,8 @@
         "minimumDashKit": "2.8.0",
         "provides": [
           "gcp"
-        ]
+        ],
+        "sha256": "232ae147a6e51787d9fff5cad35c7e91e1dd33e1ed193adcb2288bf24e0ba6f4"
       },
       "description": "Google credentials refreshed in-process; signs *.googleapis.com requests.",
       "icon": "cloud",
