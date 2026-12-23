@@ -14,7 +14,7 @@ struct PullRequestsFeatureTests {
         #expect(feature.id == "pull-requests" && feature.name == "Pull Requests")
         #expect(feature.layer == .feature && feature.requires == ["github"])
         #expect(feature.metadata.category == .sourceControl && feature.metadata.author == .dash)
-        #expect(feature.metadata.version == "1.21.0" && feature.metadata.minimumDashKit == "2.6.0")
+        #expect(feature.metadata.version == "1.22.0" && feature.metadata.minimumDashKit == "2.8.0")
         #expect(feature.databases.flatMap(\.models).map { String(describing: $0) } == ["PullRequest", "PRReview", "PRDiscussion"])
         #expect(feature.widgets.map(\.kind) == ["github.pulls"])
         #expect(feature.tools.map(\.name) == [
