@@ -70,12 +70,13 @@ final class AWSLogGroup: IngestRow {
 /// `aws_eks_clusters`, `aws_log_groups`). The fetch cache stays the source of truth: the tables
 /// mirror it and are rebuilt from it when the file is made again.
 extension AWSIntegration {
-    /// For features that read the tables (`IngestDatabase.reading`); absent while they're only in memory.
-    var databaseExport: JSONValue? {
-        guard let databaseFolder, database != nil else { return nil }
-        return ["name": .string(AWSSchema.name), "folder": .string(databaseFolder.path(percentEncoded: false)),
-                "schema": .number(Double(AWSSchema.version))]
+    /// Its tables: a database Dash opens and hands over at start. Shared: features read it.
+    var databases: [DatabaseSpec] {
+        [.mirror(version: AWSSchema.version, models: AWSSchema.models, shared: true, summary: "Lambda functions, ECS clusters and log groups Dash fetched.")]
     }
+
+    /// Where the tables are, for features built before DashKit 2.8 (`host.reading` since).
+    var databaseExport: JSONValue? { database?.export(version: AWSSchema.version) }
 
     var ingestTables: [IngestTable] {
         let resources = ingestResources
@@ -108,9 +109,9 @@ extension AWSIntegration {
     }
 
     /// Opens `aws.store` (made again, then rebuilt from the cache, when it can't be opened).
-    func openDatabase() {
+    func openDatabase(_ host: any ExtensionContext) {
         do {
-            database = try IngestDatabase(name: AWSSchema.name, models: AWSSchema.models, folder: databaseFolder, inMemory: databaseFolder == nil)
+            database = IngestDatabase(try host.database("mirror", of: self))
             try ingestor.syncTables()
         } catch {
             database = nil
