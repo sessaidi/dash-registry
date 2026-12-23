@@ -224,7 +224,7 @@ struct FeatureTests {
 
     @Test func metadata() {
         let metadata = makeFeature().metadata
-        #expect(metadata.version == "1.10.0" && metadata.minimumDashKit == "2.6.0")
+        #expect(metadata.version == "1.11.0" && metadata.minimumDashKit == "2.8.0")
     }
 
     @Test func startsWithNoRepositories() async throws {
