@@ -156,7 +156,8 @@
         "provides": [
           "docker",
           "docker-containers"
-        ]
+        ],
+        "sha256": "299149e747425f8e9e9cae447803f3fbaf7288214304c44204cd985af9fbdbba"
       },
       "description": "Local Docker containers through the Engine API socket, with a Containers widget and crash alerts.",
       "icon": "shippingbox",
