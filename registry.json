@@ -240,7 +240,8 @@
         "minimumDashKit": "2.8.0",
         "provides": [
           "jira-board"
-        ]
+        ],
+        "sha256": "1400c81407a50d9d790e403b0523ac0903c8150083b9e367a0acff19fba87bd3"
       },
       "description": "The Jira issues you follow, in your board's columns or by status, with Claude tools to search, comment and move tickets.",
       "icon": "checklist",
