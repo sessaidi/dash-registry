@@ -14,7 +14,7 @@ struct SuggestionTests {
             pr.isDraft = draft
             pr.headSHA = "h\(number)"
             pr.updatedAt = .now
-            harness.host.context.insert(pr)
+            harness.host.storage.insert(pr)
             return pr
         }
         _ = pr(1, requested: true)
@@ -24,7 +24,7 @@ struct SuggestionTests {
         review.status = "done"
         review.verdict = "request_changes"
         review.risk = "high"
-        harness.host.context.insert(review)
+        harness.host.storage.insert(review)
 
         let suggestions = harness.feature.suggestions
         #expect(suggestions.map(\.id) == ["pull-requests.waiting", "pull-requests.mine.acme/api#3"])

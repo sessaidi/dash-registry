@@ -15,13 +15,13 @@ struct PullRequestsQueryTests {
         docs.title = "Docs for the release"
         docs.headRef = "OPS-7-docs"
         docs.isDraft = true
-        harness.host.context.insert(fix)
-        harness.host.context.insert(docs)
+        harness.host.storage.insert(fix)
+        harness.host.storage.insert(docs)
         let review = PRReview(prUID: fix.uid, headSHA: "abc", model: "test")
         review.verdict = "request_changes"
         review.risk = "high"
-        harness.host.context.insert(review)
-        try harness.host.context.save()
+        harness.host.storage.insert(review)
+        try harness.host.storage.save()
 
         #expect(fix.ticketKeys == ["KAN-12"] && docs.ticketKeys == ["OPS-7"])
         let rows = try await #require(harness.feature.datasets.first { $0.name == "prs" }).rows(nil)

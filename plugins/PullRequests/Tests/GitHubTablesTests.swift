@@ -11,8 +11,12 @@ struct GitHubTablesTests {
     @Test func theFeatureReadsGitHubsRunsWhenTheSchemaMatches() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "pr-gh-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
+        let harness = Harness()
+        #expect(harness.feature.githubDatabase == nil)
         // What GitHub stored.
-        let github = try IngestDatabase(name: "github", models: GitHubSchema.models, folder: folder)
+        harness.host.databases.databaseFolder = folder
+        harness.github.databases = [.mirror(version: GitHubSchema.version, models: GitHubSchema.models, shared: true)]
+        let github = try harness.host.database("mirror", of: harness.github)
         for (id, branch, conclusion, minutes) in [(1, "feature/x", "failure", 30), (2, "feature/x", "success", 10), (3, "main", "success", 5)] {
             let run = GitHubRun()
             run.rowKey = "acme/api#\(id)"
@@ -26,17 +30,20 @@ struct GitHubTablesTests {
         }
         try github.context.save()
 
-        let harness = Harness()
-        #expect(harness.feature.githubDatabase == nil)
-        let export: JSONValue = ["name": "github", "folder": .string(folder.path()), "schema": .number(Double(GitHubSchema.version))]
-        harness.github.exports = harness.github.exports.merging(["database": export.merging(["schema": .number(Double(GitHubSchema.version + 1))])])
-        #expect(harness.feature.githubDatabase == nil)
-
-        harness.github.exports = harness.github.exports.merging(["database": export])
         let database = try #require(harness.feature.githubDatabase)
         #expect(database.isReadOnly && harness.feature.githubDatabase === database)
         let runs = try database.context.fetch(PullRequestsFeature.branchRuns(repo: "Acme/API", branch: "feature/x"))
         #expect(runs.map(\.runID) == [2, 1])
         #expect(BranchRunsView.label(runs[1]) == "failure" && BranchRunsView.tone(runs[1]) == .danger && BranchRunsView.tone(runs[0]) == .success)
+    }
+
+    @Test func anotherSchemaVersionIsNotRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "pr-gh-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let harness = Harness()
+        harness.host.databases.databaseFolder = folder
+        harness.github.databases = [.mirror(version: GitHubSchema.version + 1, models: GitHubSchema.models, shared: true)]
+        _ = try harness.host.database("mirror", of: harness.github)
+        #expect(harness.feature.githubDatabase == nil)
     }
 }

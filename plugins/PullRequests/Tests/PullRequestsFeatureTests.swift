@@ -15,7 +15,7 @@ struct PullRequestsFeatureTests {
         #expect(feature.layer == .feature && feature.requires == ["github"])
         #expect(feature.metadata.category == .sourceControl && feature.metadata.author == .dash)
         #expect(feature.metadata.version == "1.21.0" && feature.metadata.minimumDashKit == "2.6.0")
-        #expect(feature.models.map { String(describing: $0) } == ["PullRequest", "PRReview", "PRDiscussion"])
+        #expect(feature.databases.flatMap(\.models).map { String(describing: $0) } == ["PullRequest", "PRReview", "PRDiscussion"])
         #expect(feature.widgets.map(\.kind) == ["github.pulls"])
         #expect(feature.tools.map(\.name) == [
             "github_list_prs", "github_get_pr", "github_get_diff", "github_branch_pulls", "github_rerun_review", "pull_request_save_review", "github_create_pr",
@@ -82,7 +82,7 @@ struct PullRequestsFeatureTests {
         let harness = Harness(autoReview: false)
         harness.pullsOnGitHub(Fixtures.pull(1, sha: "a1"), Fixtures.pull(2, sha: "b1"))
         await harness.feature.sync()
-        harness.host.context.insert(PullRequest(uid: "old/repo#9", repo: "old/repo", number: 9))
+        harness.host.storage.insert(PullRequest(uid: "old/repo#9", repo: "old/repo", number: 9))
         harness.pullsOnGitHub(Fixtures.pull(1, sha: "a2"))
         await harness.feature.sync()
 
@@ -269,8 +269,8 @@ struct PullRequestsFeatureTests {
         await harness.feature.sync()
         let interrupted = PRReview(prUID: "acme/api#1", headSHA: "a1", model: "claude-test")
         interrupted.status = "running"
-        harness.host.context.insert(interrupted)
-        try harness.host.context.save()
+        harness.host.storage.insert(interrupted)
+        try harness.host.storage.save()
 
         // A relaunch: start() puts the running review back in the queue.
         harness.feature.start(host: harness.host)

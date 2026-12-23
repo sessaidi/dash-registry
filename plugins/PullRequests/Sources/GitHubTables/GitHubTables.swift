@@ -3,18 +3,16 @@ import Foundation
 import Ingestor
 import SwiftData
 
-/// GitHub's tables, read here directly: `github.store`, with the models compiled from GitHub's
+/// GitHub's tables, read here directly, with the models compiled from GitHub's
 /// schema file (`plugins/GitHub/Schema`). Read-only; GitHub alone fills them.
 extension PullRequestsFeature {
-    /// nil when GitHub doesn't publish its database or publishes another schema version (the
-    /// readers still answer then).
+    /// nil when GitHub doesn't share its database, or its tables are at another version than the ones
+    /// this plugin was built with (the readers still answer then).
     var githubDatabase: IngestDatabase? {
-        guard let export = github?.exports["database"], export["schema"]?.int == GitHubSchema.version,
-              let name = export["name"]?.string, let folder = export["folder"]?.string else { return nil }
-        let key = name + "|" + folder
-        if let opened = githubDatabaseCache, opened.key == key { return opened.database }
-        let database = IngestDatabase.reading(name: name, models: GitHubSchema.models, folder: URL(filePath: folder))
-        githubDatabaseCache = (key, database)
+        guard let source = host?.reading("github", "mirror", models: GitHubSchema.models, versions: GitHubSchema.version...GitHubSchema.version) else { return nil }
+        if let opened = githubDatabaseCache, opened.source === source { return opened.database }
+        let database = IngestDatabase(source)
+        githubDatabaseCache = (source, database)
         return database
     }
 

@@ -121,7 +121,7 @@ struct ToolTests {
         let latest = try #require(harness.feature.latestReview("acme/api#2"))
         #expect(latest.isFromChat && latest.verdict == "approve" && latest.findings.first?.title == "Name")
         // The automatic review of the same commit is kept, and nothing went to GitHub.
-        let all = try harness.host.context.fetch(FetchDescriptor<PRReview>(predicate: #Predicate { $0.prUID == "acme/api#2" }))
+        let all = try harness.host.storage.fetch(FetchDescriptor<PRReview>(predicate: #Predicate { $0.prUID == "acme/api#2" }))
         #expect(all.count == 2 && all.contains { !$0.isFromChat && $0.verdict == "request_changes" })
         #expect(harness.github.fetches.count == before && harness.requests.isEmpty)
         await #expect(throws: ToolError.self) {

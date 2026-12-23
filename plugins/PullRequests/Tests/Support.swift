@@ -1,4 +1,5 @@
 import DashKit
+import DashKitTesting
 import Foundation
 import Ingestor
 import SwiftData
@@ -125,6 +126,8 @@ final class FakeGitHub: Integration {
     let systemImage = "chevron.left.forwardslash.chevron.right"
     var isConnected = true
     var exports: JSONValue
+    /// GitHub's tables, when a test shares them.
+    var databases: [DatabaseSpec] = []
     let host: String
     /// What GitHub answers each fetch: by "github.<what> #<number>", then by "github.<what>"; missing is a 404.
     var answers: [String: JSONValue] = [:]
@@ -204,10 +207,21 @@ final class FakeHost: ExtensionContext, @unchecked Sendable {
     private(set) var opened: [String?] = []
 
     init(_ extensions: [any DashExtension]) {
-        let container = try! ModelContainer(for: PullRequest.self, PRReview.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let container = try! ModelContainer(for: Schema([]), configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         context = ModelContext(container)
         self.extensions = extensions
     }
+
+    /// The databases extensions declare, in memory.
+    let databases = try! TestHost()
+    func database(_ name: String, of owner: any DashExtension) throws -> ExtensionDatabase { try databases.database(name, of: owner) }
+    /// From files, as in Dash: a test sets `databases.databaseFolder`.
+    func reading(_ extensionID: String, _ name: String, models: [any PersistentModel.Type], versions: ClosedRange<Int>) -> ExtensionDatabase? {
+        databases.extensions = extensions
+        return databases.reading(extensionID, name, models: models, versions: versions)
+    }
+    /// The rows of the extension under test.
+    var storage: ModelContext { extensions.compactMap { $0 as? PullRequestsFeature }.first!.storage! }
 
     func isEnabled(_ item: any DashExtension) -> Bool { true }
     func askDashii(_ prompt: String) { asked.append(prompt) }
@@ -252,8 +266,8 @@ struct Harness {
         return tool
     }
 
-    func pulls() -> [PullRequest] { (try? host.context.fetch(FetchDescriptor<PullRequest>(sortBy: [SortDescriptor(\.number)]))) ?? [] }
-    func reviews() -> [PRReview] { (try? host.context.fetch(FetchDescriptor<PRReview>())) ?? [] }
+    func pulls() -> [PullRequest] { (try? host.storage.fetch(FetchDescriptor<PullRequest>(sortBy: [SortDescriptor(\.number)]))) ?? [] }
+    func reviews() -> [PRReview] { (try? host.storage.fetch(FetchDescriptor<PRReview>())) ?? [] }
 }
 
 /// Pull requests as GitHub stores them (`github.pulls` items), and a review reply.

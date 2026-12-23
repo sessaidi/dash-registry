@@ -5,7 +5,7 @@ import SwiftData
 /// Home suggestions from the PRs already synced: nothing here calls GitHub.
 extension PullRequestsFeature {
     var suggestions: [Suggestion] {
-        guard let context = host?.context else { return [] }
+        guard let context = storage else { return [] }
         let pulls = (try? context.fetch(FetchDescriptor<PullRequest>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
         var result: [Suggestion] = []
 

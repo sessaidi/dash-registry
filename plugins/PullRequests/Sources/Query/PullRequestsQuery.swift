@@ -56,7 +56,7 @@ extension PullRequestsFeature {
     var datasets: [QueryDataset] {
         [QueryDataset(name: "prs", aliases: ["pulls", "pull_requests"], summary: "Open pull requests on the watched repositories, with Dashii's latest review.",
                       fields: PullRequest.queryFields) { [weak self] _ in
-            guard let context = self?.host?.context else { return [] }
+            guard let context = self?.storage else { return [] }
             let pulls = (try? context.fetch(FetchDescriptor<PullRequest>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
             let reviews = (try? context.fetch(FetchDescriptor<PRReview>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)]))) ?? []
             let latest = Dictionary(reviews.map { ($0.prUID, $0) }, uniquingKeysWith: { first, _ in first })

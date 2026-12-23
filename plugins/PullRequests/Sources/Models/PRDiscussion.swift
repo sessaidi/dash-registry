@@ -48,9 +48,9 @@ final class PRDiscussion {
 extension PullRequestsFeature {
     func discussion(_ prUID: String) -> PRDiscussion? {
         guard let host else { return nil }
-        if let found = try? host.context.fetch(FetchDescriptor<PRDiscussion>(predicate: #Predicate { $0.prUID == prUID })).first { return found }
+        if let found = try? storage?.fetch(FetchDescriptor<PRDiscussion>(predicate: #Predicate { $0.prUID == prUID })).first { return found }
         let created = PRDiscussion(prUID: prUID)
-        host.context.insert(created)
+        storage?.insert(created)
         return created
     }
 
@@ -80,7 +80,7 @@ extension PullRequestsFeature {
         var entries = discussion.entries
         entries.append(.init(id: UUID(), author: "me", text: message, points: [], at: .now))
         discussion.entries = entries
-        try? host.context.save()
+        try? storage?.save()
 
         let diff = (try? await fetchDiff(pr))?.text ?? ""
         let review = latestReview(pr.uid)
@@ -118,7 +118,7 @@ extension PullRequestsFeature {
         }
         entries.append(.init(id: UUID(), author: "dashii", text: result["reply"]?.string ?? "", points: points, at: .now))
         discussion.entries = entries
-        try? host.context.save()
+        try? storage?.save()
     }
 
     /// Dashii's wording of something the user is about to post: a clearer version and what

@@ -33,7 +33,7 @@ extension PullRequestsFeature {
             ) { [weak self] input in
                 guard let self, let host else { return [] }
                 let request = try input.toolInput(ListInput.self)
-                let pulls = (try? host.context.fetch(FetchDescriptor<PullRequest>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
+                let pulls = (try? storage?.fetch(FetchDescriptor<PullRequest>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
                 let syncedAt: JSONValue = lastSync.map { .string($0.formatted(.iso8601)) } ?? .null
                 return .array(pulls.filter { pr in
                     (request.repo == nil || pr.repo == request.repo)

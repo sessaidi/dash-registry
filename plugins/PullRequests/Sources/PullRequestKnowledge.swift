@@ -6,7 +6,7 @@ import SwiftData
 /// commented on. Ticket keys in the title, body or branch are linked by Dash.
 extension PullRequestsFeature {
     var knowledge: [KnowledgeEntity] {
-        guard let context = host?.context else { return [] }
+        guard let context = storage else { return [] }
         let pulls = (try? context.fetch(FetchDescriptor<PullRequest>())) ?? []
         return pulls.map { pr in
             var links = [KnowledgeLink(to: "repo:\(pr.repo)", kind: "in_repo"),
@@ -28,11 +28,11 @@ extension PullRequestsFeature {
     /// PRs opened per day, among the open PRs Dash follows, and Claude reviews per day.
     var activitySeries: [ActivitySeries] {
         [ActivitySeries(id: "opened", title: "PRs opened", unit: "PRs", systemImage: "arrow.triangle.pull") { [weak self] interval in
-            let pulls = (try? self?.host?.context.fetch(FetchDescriptor<PullRequest>())) ?? []
+            let pulls = (try? self?.storage?.fetch(FetchDescriptor<PullRequest>())) ?? []
             return ActivitySeries.countPerDay(pulls.map(\.createdAt), in: interval)
          },
          ActivitySeries(id: "reviews", title: "Dashii reviews", unit: "reviews", systemImage: "checkmark.seal") { [weak self] interval in
-            let reviews = (try? self?.host?.context.fetch(FetchDescriptor<PRReview>())) ?? []
+            let reviews = (try? self?.storage?.fetch(FetchDescriptor<PRReview>())) ?? []
             return ActivitySeries.countPerDay(reviews.filter { $0.status == "done" }.map(\.createdAt), in: interval)
          }]
     }

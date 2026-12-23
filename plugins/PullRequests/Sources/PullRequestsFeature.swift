@@ -69,7 +69,18 @@ final class PullRequestsFeature: DashExtension {
         reviewOtherPRs = flag("reviewOthers", true)
     }
 
-    var models: [any PersistentModel.Type] { [PullRequest.self, PRReview.self, PRDiscussion.self] }
+    /// Its own database: Dash opens it, updates its tables and keeps copies of it.
+    var databases: [DatabaseSpec] {
+        [.owned(models: [PullRequest.self, PRReview.self, PRDiscussion.self], summary: "Pull requests, Dashii's reviews and their discussions.")]
+    }
+    /// Where its rows are. nil until it's started, or when the database couldn't be opened
+    /// (Settings says why).
+    var storage: ModelContext? { host.flatMap { try? $0.database(of: self).context } }
+    /// The same for work that must not be lost: says so before starting it.
+    func requireStorage() throws -> ModelContext {
+        guard let host else { throw ToolError("\(name) isn't running.") }
+        return try host.database(of: self).context
+    }
     var widgets: [WidgetType] { [WidgetType(PullRequestsWidget.self)] }
     func prepare(host: any ExtensionContext) async throws {
         await sync()
@@ -79,7 +90,7 @@ final class PullRequestsFeature: DashExtension {
     func settingsView() -> AnyView { AnyView(PullRequestsSettingsView(pulls: self)) }
 
     /// GitHub's database once opened, and what it was opened from.
-    @ObservationIgnored var githubDatabaseCache: (key: String, database: IngestDatabase?)?
+    @ObservationIgnored var githubDatabaseCache: (source: ExtensionDatabase, database: IngestDatabase)?
 
     /// The `github` integration this feature builds on (built in or a plugin), found by id.
     var github: (any Integration)? { host?.integration("github") }
@@ -131,7 +142,7 @@ final class PullRequestsFeature: DashExtension {
     func start(host: any ExtensionContext) {
         self.host = host
         // Reviews interrupted by a quit go back in the queue.
-        for review in (try? host.context.fetch(FetchDescriptor<PRReview>(predicate: #Predicate { $0.status == "running" || $0.status == "queued" }))) ?? [] {
+        for review in (try? storage?.fetch(FetchDescriptor<PRReview>(predicate: #Predicate { $0.status == "running" || $0.status == "queued" }))) ?? [] {
             review.status = "queued"
             enqueue(review.prUID)
         }
@@ -161,8 +172,7 @@ final class PullRequestsFeature: DashExtension {
             let viewer = self.viewer
             for repo in repos {
                 let list = try await fromGitHub("pulls", ["repo": .string(repo)])
-                // Read after the fetch: a plugin installed meanwhile may have replaced the store.
-                let context = host.context
+                let context = try requireStorage()
                 let items = list.array ?? list["items"]?.array ?? []
                 // A list cut under the cap or at GitHub's page limit may miss open PRs: none is closed then.
                 let complete = list["truncated"] != true && items.count < Self.githubListLimit
@@ -201,7 +211,7 @@ final class PullRequestsFeature: DashExtension {
                 }
             }
             // Repositories that were removed from the watch list.
-            let context = host.context
+            let context = try requireStorage()
             let watched = Set(repos)
             for pr in (try? context.fetch(FetchDescriptor<PullRequest>())) ?? [] where !watched.contains(pr.repo) { context.delete(pr) }
             try? context.save()
@@ -213,7 +223,7 @@ final class PullRequestsFeature: DashExtension {
     }
 
     func pull(_ uid: String) -> PullRequest? {
-        try? host?.context.fetch(FetchDescriptor<PullRequest>(predicate: #Predicate { $0.uid == uid })).first
+        try? storage?.fetch(FetchDescriptor<PullRequest>(predicate: #Predicate { $0.uid == uid })).first
     }
 
     /// A review Dashii did in a chat about the PR, stored next to the automatic ones. Its own
@@ -228,8 +238,8 @@ final class PullRequestsFeature: DashExtension {
         review.summary = summary
         review.findings = findings
         review.testing = testing
-        host?.context.insert(review)
-        try? host?.context.save()
+        storage?.insert(review)
+        try? storage?.save()
         host?.emit("pr.reviewed", from: self, title: "Review saved on \(pr.repo)#\(pr.number)", detail: "\(verdict) · risk \(risk)", importance: .info)
         return review
     }
@@ -237,7 +247,7 @@ final class PullRequestsFeature: DashExtension {
     func latestReview(_ prUID: String) -> PRReview? {
         var descriptor = FetchDescriptor<PRReview>(predicate: #Predicate { $0.prUID == prUID }, sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
         descriptor.fetchLimit = 1
-        return try? host?.context.fetch(descriptor).first
+        return try? storage?.fetch(descriptor).first
     }
 
     // MARK: Feedback on your PRs
@@ -298,13 +308,13 @@ final class PullRequestsFeature: DashExtension {
     func requestReview(_ pr: PullRequest) {
         guard let host else { return }
         let uid = "\(pr.uid)@\(pr.headSHA)"
-        if let old = try? host.context.fetch(FetchDescriptor<PRReview>(predicate: #Predicate { $0.uid == uid })).first {
+        if let old = try? storage?.fetch(FetchDescriptor<PRReview>(predicate: #Predicate { $0.uid == uid })).first {
             if old.status == "queued" || old.status == "running" { return }
-            host.context.delete(old)
-            try? host.context.save()
+            storage?.delete(old)
+            try? storage?.save()
         }
-        host.context.insert(PRReview(prUID: pr.uid, headSHA: pr.headSHA, model: ai?.model(Self.reviewTask.id).rawValue ?? host.dashii.model))
-        try? host.context.save()
+        storage?.insert(PRReview(prUID: pr.uid, headSHA: pr.headSHA, model: ai?.model(Self.reviewTask.id).rawValue ?? host.dashii.model))
+        try? storage?.save()
         enqueue(pr.uid)
     }
 
@@ -361,7 +371,7 @@ final class PullRequestsFeature: DashExtension {
     private func runReview(_ prUID: String) async {
         guard let host, let pr = pull(prUID), let review = latestReview(prUID), review.status == "queued" else { return }
         review.status = "running"
-        try? host.context.save()
+        try? storage?.save()
         do {
             // The list has the description's start; the PR itself has all of it.
             if let body = (try? await fromGitHub("pull", Self.prInput(pr.repo, pr.number)))?["body"]?.string { pr.body = body }
@@ -408,6 +418,6 @@ final class PullRequestsFeature: DashExtension {
             host.emit("review.failed", from: self, title: "Review of \(pr.repo)#\(pr.number) failed", detail: error.localizedDescription, importance: .notable)
             review.error = error.localizedDescription
         }
-        try? host.context.save()
+        try? storage?.save()
     }
 }
