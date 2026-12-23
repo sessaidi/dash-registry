@@ -18,9 +18,9 @@ final class ZoomExtension: DashExtension {
     let name = "Meetings"
     let systemImage = "video"
     let metadata = ExtensionMetadata(
-        version: "1.12.0", author: .dash, summary: "On-device Zoom transcripts with each voice named, participants, summaries and recordings.",
+        version: "1.13.0", author: .dash, summary: "On-device Zoom transcripts with each voice named, participants, summaries and recordings.",
         category: .communication, tags: ["zoom", "meetings", "transcription"], homepage: "https://github.com/sessaidi/dash-extensions",
-        minimumDashKit: "2.0.0")
+        minimumDashKit: "2.8.0")
 
     // Preference keys are the built-in extension's ("zoom.myName", …) so existing settings carry over.
     var myName: String { didSet { defaults.set(myName, forKey: "zoom.myName") } }
