@@ -55,15 +55,11 @@ final class KubernetesIntegration: Integration {
     @ObservationIgnored var googleConnection: @MainActor @Sendable () -> IntegrationConnection?
     /// What's kept fetched while Dash runs (Settings › Kubernetes).
     let schedule: IngestSchedule
-    /// Where `kubernetes.store` (the pod, event and namespace tables) lives; nil keeps it in memory (tests).
-    @ObservationIgnored let databaseFolder: URL?
     /// The tables, once started.
     @ObservationIgnored var database: IngestDatabase?
 
-    init(configURL: URL = KubeConfig.defaultPath(), defaults: UserDefaults = DashStorage.defaults, sessionConfiguration: URLSessionConfiguration = .ephemeral,
-         databaseFolder: URL? = nil) {
+    init(configURL: URL = KubeConfig.defaultPath(), defaults: UserDefaults = DashStorage.defaults, sessionConfiguration: URLSessionConfiguration = .ephemeral) {
         self.configURL = configURL
-        self.databaseFolder = databaseFolder
         self.defaults = defaults
         self.sessionConfiguration = sessionConfiguration
         selectedContext = defaults.string(forKey: "kubernetes.context") ?? ""
@@ -212,7 +208,7 @@ final class KubernetesIntegration: Integration {
 
     func start(host: any ExtensionContext) {
         self.host = host
-        openDatabase()
+        openDatabase(host)
         Task { await verify() }
         schedule.start(host: host)
     }
