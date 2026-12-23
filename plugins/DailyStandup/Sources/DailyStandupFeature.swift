@@ -376,7 +376,8 @@ final class DailyStandupFeature: DashExtension {
               let started = latest["started"]?.string.flatMap({ ISO8601DateFormatter().date(from: $0) }),
               isStandup(title: latest["title"]?.string ?? "", started: started) else { return }
         reportedMeetings.insert(id)
-        _ = try? await report(meetingID: id)
+        // One that failed is tried again at the next event.
+        if (try? await report(meetingID: id)) == nil { reportedMeetings.remove(id) }
     }
 
     /// The report of a standup meeting: each person's update, blockers, action items; stored,
@@ -384,6 +385,8 @@ final class DailyStandupFeature: DashExtension {
     @discardableResult
     func report(meetingID: String) async throws -> MeetingReport {
         guard let host else { throw ToolError("Daily Standup isn't ready.") }
+        // Before Dashii writes it: a report with nowhere to go is lost, a meeting can be reported later.
+        _ = try requireStorage()
         isReporting = true
         defer { isReporting = false }
         guard let transcript = try await tool("meeting_transcript", ["meeting_id": .string(meetingID)]) else { throw ToolError("Install the Zoom plugin.") }
