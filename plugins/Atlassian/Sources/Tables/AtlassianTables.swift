@@ -8,13 +8,13 @@ import SwiftData
 /// `jira_sprints`, `jira_comments`). The fetch cache stays the source of truth: the tables mirror
 /// it and are rebuilt from it when the file is made again.
 extension AtlassianIntegration {
-    /// For features that read the tables (`IngestDatabase.reading`): the file and its schema
-    /// version. Absent while the tables are only in memory.
-    var databaseExport: JSONValue? {
-        guard let databaseFolder, database != nil else { return nil }
-        return ["name": .string(AtlassianSchema.name), "folder": .string(databaseFolder.path(percentEncoded: false)),
-                "schema": .number(Double(AtlassianSchema.version))]
+    /// Its tables: a database Dash opens and hands over at start. Shared: features read it.
+    var databases: [DatabaseSpec] {
+        [.mirror(version: AtlassianSchema.version, models: AtlassianSchema.models, shared: true, summary: "Jira issues, boards, sprints and comments Dash fetched.")]
     }
+
+    /// Where the tables are, for features built before DashKit 2.8 (`host.reading` since).
+    var databaseExport: JSONValue? { database?.export(version: AtlassianSchema.version) }
 
     /// The tables, the resources that fill them, and how a stored item fills a row.
     var ingestTables: [IngestTable] {
@@ -70,9 +70,9 @@ extension AtlassianIntegration {
     }
 
     /// Opens `atlassian.store` (made again, then rebuilt from the cache, when it can't be opened).
-    func openDatabase() {
+    func openDatabase(_ host: any ExtensionContext) {
         do {
-            database = try IngestDatabase(name: AtlassianSchema.name, models: AtlassianSchema.models, folder: databaseFolder, inMemory: databaseFolder == nil)
+            database = IngestDatabase(try host.database("mirror", of: self))
             try ingestor.syncTables()
         } catch {
             database = nil

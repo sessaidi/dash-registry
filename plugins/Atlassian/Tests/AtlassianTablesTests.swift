@@ -13,12 +13,14 @@ struct AtlassianTablesTests {
     let sandbox = Sandbox()
     let atlassian: AtlassianIntegration
     let mirror = MemorySyncedStore()
+    let host: TestHost
 
-    init() {
+    init() throws {
         sandbox.configure(site: "https://" + site)
         atlassian = sandbox.integration()
         atlassian.mirror = mirror
-        atlassian.openDatabase()
+        host = try TestHost([atlassian])
+        atlassian.openDatabase(host)
     }
 
     func serve(_ routes: [String: String]) {
@@ -100,11 +102,15 @@ struct AtlassianTablesTests {
         #expect(atlassian.exports["database"] == nil)
         let folder = FileManager.default.temporaryDirectory.appending(path: "atlassian tables \(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let onDisk = AtlassianIntegration(defaults: sandbox.defaults, secrets: sandbox.secrets, session: StubURLProtocol.session(), databaseFolder: folder)
+        let onDisk = AtlassianIntegration(defaults: sandbox.defaults, secrets: sandbox.secrets, session: StubURLProtocol.session())
+        let host = try TestHost([onDisk])
+        host.databaseFolder = folder
         onDisk.mirror = mirror
-        onDisk.openDatabase()
+        onDisk.openDatabase(host)
         let export = try #require(onDisk.exports["database"])
-        #expect(export == ["name": "atlassian", "folder": .string(folder.path(percentEncoded: false)), "schema": 1])
-        #expect(IngestDatabase.reading(name: "atlassian", models: AtlassianSchema.models, folder: folder) != nil)
+        #expect(export["name"] == "mirror" && export["schema"] == 1)
+        // Built before DashKit 2.8, a feature opens that place; since, it asks the host.
+        #expect(IngestDatabase.reading(name: "mirror", models: AtlassianSchema.models, folder: URL(filePath: export["folder"]?.string ?? "")) != nil)
+        #expect(host.reading("atlassian", "mirror", models: AtlassianSchema.models, versions: 1...1)?.isReadOnly == true)
     }
 }

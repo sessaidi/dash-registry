@@ -31,8 +31,6 @@ final class AtlassianIntegration: Integration {
     let schedule: IngestSchedule
     /// The host's mirror of online data (Dash's database); nil until started, and in some tests.
     @ObservationIgnored var mirror: (any SyncedStore)?
-    /// Where `atlassian.store` lives (nil: the tables stay in memory, in tests).
-    @ObservationIgnored let databaseFolder: URL?
     /// Atlassian's own tables of the Jira data it fetched; nil until started.
     @ObservationIgnored var database: IngestDatabase?
     /// The clock, for cache ages (tests move it).
@@ -46,11 +44,9 @@ final class AtlassianIntegration: Integration {
         defaults: UserDefaults = DashStorage.defaults,
         // Earlier builds kept the token under "atlassian", and before that "jira".
         secrets: SecretStore = SecretStore(extensionID: "atlassian", legacy: ["token": ["atlassian", "jira"]]),
-        session: URLSession? = nil,
-        databaseFolder: URL? = nil
+        session: URLSession? = nil
     ) {
         self.defaults = defaults
-        self.databaseFolder = databaseFolder
         self.secrets = secrets
         self.session = session
         // Earlier builds stored these under "jira".
@@ -97,7 +93,7 @@ final class AtlassianIntegration: Integration {
     func start(host: any ExtensionContext) {
         mirror = host.synced
         dropRetiredRecords()
-        openDatabase()
+        openDatabase(host)
         schedule.start(host: host)
         Task { await verify() }
     }
