@@ -7,14 +7,14 @@
       "id": "aws",
       "name": "AWS",
       "kind": "integration",
-      "version": "1.8.0",
+      "version": "1.9.0",
       "plugin": {
-        "download": "dist/aws-1.8.0.dashplugin.zip",
-        "minimumDashKit": "2.6.0",
+        "download": "dist/aws-1.9.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "aws"
         ],
-        "sha256": "99f7818e46bfdf05ec700da6bd0ebd01309d24409b7cfc865b01a6925b952c78"
+        "sha256": "8a37407a681b6e3b703bf5a2525c0d9e41997b6c51f9dd4db164462c2a64092b"
       },
       "description": "Profiles from ~/.aws (keys or SSO), SigV4-signed in-process.",
       "icon": "server.rack",
@@ -28,14 +28,13 @@
       "id": "agents",
       "name": "Agents",
       "kind": "feature",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "plugin": {
-        "download": "dist/agents-1.16.0.dashplugin.zip",
-        "minimumDashKit": "2.6.0",
+        "download": "dist/agents-1.17.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "agents"
-        ],
-        "sha256": "82ee5d399b58f422f6a4ca79366bc2312c8aba89be56cc4bfbeb23812651e681"
+        ]
       },
       "description": "Claude Code agents that work on Jira tickets with extreme TDD in their own git worktrees, then open a draft PR.",
       "icon": "hammer",
@@ -52,14 +51,13 @@
       "id": "atlassian",
       "name": "Atlassian",
       "kind": "integration",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "plugin": {
-        "download": "dist/atlassian-1.11.0.dashplugin.zip",
-        "minimumDashKit": "2.6.0",
+        "download": "dist/atlassian-1.12.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "atlassian"
-        ],
-        "sha256": "4537618f5cd434db7f9697a7caa0ba9f493d4b01cadda3e8de2e4263b1de3e80"
+        ]
       },
       "description": "Jira and Confluence Cloud with one site, email and API token.",
       "icon": "square.stack.3d.up",
@@ -73,14 +71,13 @@
       "id": "backend-meeting",
       "name": "Backend Meeting",
       "kind": "feature",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "plugin": {
-        "download": "dist/backend-meeting-1.5.0.dashplugin.zip",
-        "minimumDashKit": "2.4.0",
+        "download": "dist/backend-meeting-1.6.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "backend-meeting"
-        ],
-        "sha256": "11d7bdceaf7f111187afaecda78912e49dc4b5996d8fbc78225b1a0bdb170a14"
+        ]
       },
       "description": "Your highlights for the backend meeting: PRs, tickets and activity since the last report (1\u201310 week cycles), grouped into themes.",
       "icon": "person.2.wave.2",
@@ -99,14 +96,13 @@
       "id": "daily-standup",
       "name": "Daily Standup",
       "kind": "feature",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "plugin": {
-        "download": "dist/daily-standup-1.9.0.dashplugin.zip",
-        "minimumDashKit": "2.6.0",
+        "download": "dist/daily-standup-1.10.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "daily-standup"
-        ],
-        "sha256": "e415d21de01a621ed462e4ea537f25fb2addc89d54ef6b1b06a940748598c51e"
+        ]
       },
       "description": "Your daily standup update from commits, PRs, tickets and agents; blockers tracked day to day; Zoom standups followed live and reported.",
       "icon": "person.3.sequence",
@@ -128,14 +124,13 @@
       "id": "datadog",
       "name": "Datadog",
       "kind": "integration",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "plugin": {
-        "download": "dist/datadog-1.9.0.dashplugin.zip",
-        "minimumDashKit": "2.6.0",
+        "download": "dist/datadog-1.10.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "datadog"
-        ],
-        "sha256": "20a4d809be20d6f125f5ac1879332b8315a63aa33bf1898237c2a201a4996d74"
+        ]
       },
       "description": "Your Datadog site, read-only: monitors, metrics, logs, events, incidents, dashboards, SLOs, hosts and services, plus a monitors widget.",
       "icon": "dog",
@@ -149,15 +144,14 @@
       "id": "docker",
       "name": "Docker",
       "kind": "integration",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "plugin": {
-        "download": "dist/docker-1.11.0.dashplugin.zip",
-        "minimumDashKit": "2.6.0",
+        "download": "dist/docker-1.12.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "docker",
           "docker-containers"
-        ],
-        "sha256": "bca9764f135f25b8e4744d5ee9fed93491b55406ce8e0783d6c62317b035ca0f"
+        ]
       },
       "description": "Local Docker containers through the Engine API socket, with a Containers widget and crash alerts.",
       "icon": "shippingbox",
@@ -171,14 +165,13 @@
       "id": "gcp",
       "name": "Google Cloud",
       "kind": "integration",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "plugin": {
-        "download": "dist/gcp-1.9.0.dashplugin.zip",
-        "minimumDashKit": "2.6.0",
+        "download": "dist/gcp-1.10.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "gcp"
-        ],
-        "sha256": "50475477cf4cffa43582b479d98f35a3a3452618a0dd7286289453e531b94478"
+        ]
       },
       "description": "Google credentials refreshed in-process; signs *.googleapis.com requests.",
       "icon": "cloud",
@@ -192,14 +185,13 @@
       "id": "github",
       "name": "GitHub",
       "kind": "integration",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "plugin": {
-        "download": "dist/github-1.16.0.dashplugin.zip",
-        "minimumDashKit": "2.6.0",
+        "download": "dist/github-1.17.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "github"
-        ],
-        "sha256": "3130ba5b1fffebb6d2a4f22a4acc92627d99b38b60ec584178e2e98a12630e31"
+        ]
       },
       "description": "GitHub account, API URL and the repositories you watch.",
       "icon": "chevron.left.forwardslash.chevron.right",
@@ -213,14 +205,13 @@
       "id": "gitlab",
       "name": "GitLab",
       "kind": "integration",
-      "version": "1.8.0",
+      "version": "1.9.0",
       "plugin": {
-        "download": "dist/gitlab-1.8.0.dashplugin.zip",
-        "minimumDashKit": "2.6.0",
+        "download": "dist/gitlab-1.9.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "gitlab"
-        ],
-        "sha256": "3381cf30ff269ea66b88bbb2de807bd14de08caa1e1e59ace24ab3d4e6f0c504"
+        ]
       },
       "description": "gitlab.com or self-managed: token, instance URL and watched projects.",
       "icon": "point.3.connected.trianglepath.dotted",
@@ -234,14 +225,13 @@
       "id": "jira-board",
       "name": "Jira Board",
       "kind": "feature",
-      "version": "1.19.0",
+      "version": "1.20.0",
       "plugin": {
-        "download": "dist/jira-board-1.19.0.dashplugin.zip",
-        "minimumDashKit": "2.6.0",
+        "download": "dist/jira-board-1.20.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "jira-board"
-        ],
-        "sha256": "41da680fe66e11e7ac99f0f28ec712596d2fa0313fc919b60192269038f7672a"
+        ]
       },
       "description": "The Jira issues you follow, in your board's columns or by status, with Claude tools to search, comment and move tickets.",
       "icon": "checklist",
@@ -258,15 +248,14 @@
       "id": "kubernetes",
       "name": "Kubernetes",
       "kind": "integration",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "plugin": {
-        "download": "dist/kubernetes-1.16.0.dashplugin.zip",
-        "minimumDashKit": "2.6.0",
+        "download": "dist/kubernetes-1.17.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "kubernetes",
           "kubernetes-pods"
-        ],
-        "sha256": "7a2c705d7bd78de8d60f0ff4d2eb5e625cb56c8a15df0eb56d2012228bd6d6bc"
+        ]
       },
       "description": "Your kubeconfig's clusters, read in-process, with a Pods widget and crash-loop alerts.",
       "icon": "circle.hexagongrid",
@@ -280,14 +269,13 @@
       "id": "pull-requests",
       "name": "Pull Requests",
       "kind": "feature",
-      "version": "1.21.0",
+      "version": "1.22.0",
       "plugin": {
-        "download": "dist/pull-requests-1.21.0.dashplugin.zip",
-        "minimumDashKit": "2.6.0",
+        "download": "dist/pull-requests-1.22.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "pull-requests"
-        ],
-        "sha256": "d9260ed094048a8235b6c3fa80dae77ca2452b027bbc5929fca2c73c81f3a11f"
+        ]
       },
       "description": "Open PRs on watched repos with automatic Claude reviews.",
       "icon": "arrow.triangle.pull",
@@ -304,14 +292,13 @@
       "id": "releases",
       "name": "Releases",
       "kind": "feature",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "plugin": {
-        "download": "dist/releases-1.10.0.dashplugin.zip",
-        "minimumDashKit": "2.6.0",
+        "download": "dist/releases-1.11.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "releases"
-        ],
-        "sha256": "ebc184a5d670c33c38baf1ab25a2aeb99acc9c0e2ff426f5691680cc6238790d"
+        ]
       },
       "description": "A native release timeline from your repositories' git tags: trains, builds, hotfixes, what each release shipped and what was live when.",
       "icon": "point.bottomleft.forward.to.point.topright.scurvepath",
@@ -349,14 +336,13 @@
       "id": "zoom",
       "name": "Meetings",
       "kind": "feature",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "plugin": {
-        "download": "dist/zoom-1.12.0.dashplugin.zip",
-        "minimumDashKit": "2.2.0",
+        "download": "dist/zoom-1.13.0.dashplugin.zip",
+        "minimumDashKit": "2.8.0",
         "provides": [
           "zoom"
-        ],
-        "sha256": "223d418cc8d95ff60c8c682e3f3d2a45e5a9fb0861e01cb7fe84d24d3fd3da37"
+        ]
       },
       "description": "On-device Zoom transcripts with each voice told apart and named, live participants, Claude summaries and audio or video recordings, with a Meeting widget.",
       "icon": "video",
