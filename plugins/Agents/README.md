@@ -9,8 +9,8 @@ push. It is meant for engineers who want to hand a ticket to an agent and stay i
 | | |
 |---|---|
 | Plugin id | `agents` |
-| Version | 1.16.0 |
-| Minimum DashKit | 2.6.0 |
+| Version | 1.17.0 |
+| Minimum DashKit | 2.8.0 |
 | Layer | feature (provides `agents`) |
 | Requires | `atlassian` (to read the ticket) |
 | Optional | `github` (only for Create PR) |
@@ -152,6 +152,6 @@ TEST=1 scripts/build-plugins.sh Agents   # generate the project, run AgentsPlugi
 scripts/build-plugins.sh Agents          # build and zip without the tests
 ```
 
-The script writes `dist/agents-1.16.0.dashplugin.zip` and regenerates `registry.json`. To try a
+The script writes `dist/agents-1.17.0.dashplugin.zip` and regenerates `registry.json`. To try a
 build in a running Dash, copy `build/Agents/Build/Products/Release/AgentsPlugin.dashplugin`
 into `~/Library/Application Support/Dash/Plugins`.
