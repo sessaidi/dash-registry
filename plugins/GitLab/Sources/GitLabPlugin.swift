@@ -4,7 +4,7 @@ import Ingestor
 
 /// The extensions this plugin adds; Dash gets them through `dash_plugin_entry`.
 enum GitLabPlugin {
-    @MainActor static func makeExtensions() -> [any DashExtension] { [GitLabIntegration(databaseFolder: IngestDatabase.folder)] }
+    @MainActor static func makeExtensions() -> [any DashExtension] { [GitLabIntegration()] }
 }
 
 /// The C entry point Dash loads (see docs/PLUGINS.md).

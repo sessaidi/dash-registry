@@ -36,12 +36,13 @@ final class GitLabMergeRequest: IngestRow {
 /// read directly and DashQL queries (`gitlab_merge_requests`). The fetch cache stays the source of
 /// truth: the tables mirror it and are rebuilt from it when the file is made again.
 extension GitLabIntegration {
-    /// For features that read the tables (`IngestDatabase.reading`); absent while they're only in memory.
-    var databaseExport: JSONValue? {
-        guard let databaseFolder, database != nil else { return nil }
-        return ["name": .string(GitLabSchema.name), "folder": .string(databaseFolder.path(percentEncoded: false)),
-                "schema": .number(Double(GitLabSchema.version))]
+    /// Its tables: a database Dash opens and hands over at start. Shared: features read it.
+    var databases: [DatabaseSpec] {
+        [.mirror(version: GitLabSchema.version, models: GitLabSchema.models, shared: true, summary: "Merge requests Dash fetched.")]
     }
+
+    /// Where the tables are, for features built before DashKit 2.8 (`host.reading` since).
+    var databaseExport: JSONValue? { database?.export(version: GitLabSchema.version) }
 
     var ingestTables: [IngestTable] {
         [
@@ -61,9 +62,9 @@ extension GitLabIntegration {
     }
 
     /// Opens `gitlab.store` (made again, then rebuilt from the cache, when it can't be opened).
-    func openDatabase() {
+    func openDatabase(_ host: any ExtensionContext) {
         do {
-            database = try IngestDatabase(name: GitLabSchema.name, models: GitLabSchema.models, folder: databaseFolder, inMemory: databaseFolder == nil)
+            database = IngestDatabase(try host.database("mirror", of: self))
             try ingestor.syncTables()
         } catch {
             database = nil

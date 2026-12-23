@@ -28,8 +28,6 @@ final class GitLabIntegration: Integration {
     /// The host from `start(host:)`, for the "Features using this integration" section.
     @ObservationIgnored private(set) weak var host: (any ExtensionContext)?
     @ObservationIgnored var now: @MainActor () -> Date = { .now }
-    /// Where `gitlab.store` (the merge request table) lives; nil keeps it in memory (tests).
-    @ObservationIgnored let databaseFolder: URL?
     /// The tables, once started.
     @ObservationIgnored var database: IngestDatabase?
 
@@ -43,13 +41,12 @@ final class GitLabIntegration: Integration {
     let schedule: IngestSchedule
 
     /// `token` and `session` exist for tests; the app uses the Keychain and the shared session.
-    init(defaults: UserDefaults = DashStorage.defaults, token: (@MainActor () -> String?)? = nil, session: URLSession? = nil, databaseFolder: URL? = nil) {
+    init(defaults: UserDefaults = DashStorage.defaults, token: (@MainActor () -> String?)? = nil, session: URLSession? = nil) {
         let store = SecretStore(extensionID: "gitlab", legacy: ["token": "gitlab"])
         let readToken = token ?? { store.read("token") }
         self.defaults = defaults
         self.readToken = readToken
         self.session = session
-        self.databaseFolder = databaseFolder
         instanceURL = defaults.string(forKey: Self.urlKey) ?? Self.defaultInstance
         projectsText = defaults.string(forKey: Self.projectsKey) ?? ""
         hasToken = !(readToken() ?? "").isEmpty
@@ -89,7 +86,7 @@ final class GitLabIntegration: Integration {
 
     func start(host: any ExtensionContext) {
         self.host = host
-        openDatabase()
+        openDatabase(host)
         publishProjects()
         schedule.start(host: host)
         Task { await verify() }
