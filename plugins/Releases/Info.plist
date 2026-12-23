@@ -19,7 +19,7 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>DashKitMinimumVersion</key>
-	<string>2.6.0</string>
+	<string>2.8.0</string>
 	<key>DashPluginID</key>
 	<string>releases</string>
 	<key>DashPluginVersion</key>
