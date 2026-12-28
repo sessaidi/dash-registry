@@ -171,14 +171,14 @@
       "id": "gcp",
       "name": "Google Cloud",
       "kind": "integration",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "plugin": {
-        "download": "dist/gcp-1.10.0.dashplugin.zip",
+        "download": "dist/gcp-1.11.0.dashplugin.zip",
         "minimumDashKit": "2.8.0",
         "provides": [
           "gcp"
         ],
-        "sha256": "232ae147a6e51787d9fff5cad35c7e91e1dd33e1ed193adcb2288bf24e0ba6f4"
+        "sha256": "47972da28f7ee0c578774d3bba3f05e16a75745fc0e823ff81587143d15cafe1"
       },
       "description": "Google credentials refreshed in-process; signs *.googleapis.com requests.",
       "icon": "cloud",
@@ -258,15 +258,14 @@
       "id": "kubernetes",
       "name": "Kubernetes",
       "kind": "integration",
-      "version": "1.17.0",
+      "version": "1.18.0",
       "plugin": {
-        "download": "dist/kubernetes-1.17.0.dashplugin.zip",
+        "download": "dist/kubernetes-1.18.0.dashplugin.zip",
         "minimumDashKit": "2.8.0",
         "provides": [
           "kubernetes",
           "kubernetes-pods"
-        ],
-        "sha256": "e597f2face1754ef0c9ec6c97f03664f30b81f3a4087cdd1f0f03a2294fb0061"
+        ]
       },
       "description": "Your kubeconfig's clusters, read in-process, with a Pods widget and crash-loop alerts.",
       "icon": "circle.hexagongrid",
