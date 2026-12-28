@@ -2,7 +2,7 @@
 
 Connects Dash to Google Cloud using Application Default Credentials or a service-account key
 file. Dash reads the credentials and refreshes OAuth tokens itself over HTTPS, so neither
-`gcloud` nor `gke-gcloud-auth-plugin` runs. Every request to `*.googleapis.com` is signed with
+`gcloud` nor `gke-gcloud-auth-plugin` runs, except `gcloud`'s sign-in when you click for it. Every request to `*.googleapis.com` is signed with
 a fresh token. Workspaces requires this integration. Kubernetes uses it, when it is present, to
 reach GKE contexts. Its fetchers store logs, metrics and resources in Dash, and Dashii reads them
 from there. Nothing here changes Google Cloud.
@@ -32,6 +32,7 @@ Settings › Google Cloud:
 - **Use Default**: switches back to Application Default Credentials.
 - **Check**: gets a token. For user credentials, it also looks up the signed-in email
   (tokeninfo).
+- **Sign In to Google…**: shown when Google no longer accepts the sign-in (see below).
 - **Watched projects**: project ids, one per line, that the schedule keeps fetched.
 - **Keep fetched**: while Dash runs, it fetches on a schedule. Each line has an on/off switch
   and an interval, shows when it last ran and what it stored, and has **Run now**. The lines
@@ -39,6 +40,23 @@ Settings › Google Cloud:
   builds (every 10 minutes, on), error groups (every 30 minutes, on), Cloud Run services
   (every 30 minutes, off) and GKE clusters (hourly, off). The schedule waits while there are
   no credentials, and while Google Cloud's rate limit is used up.
+
+### When Google wants a new sign-in
+
+An organization can limit how long a sign-in lasts (every 24 hours, for example), and a sign-in can
+be revoked. Google then answers `invalid_grant` (often with `invalid_rapt`). Dash says so, and stops
+asking Google; what is already stored stays readable. To sign in again, either:
+
+- click **Sign In to Google…**, here or in Settings › Kubernetes. Dash runs
+  `gcloud auth login --update-adc --add-quota-project-to-adc` and your browser opens. It is the only
+  program this plugin runs, only on your click: Dashii, agents and the schedule can't start it. It
+  gives up after five minutes, and **Cancel**, or quitting Dash, stops it;
+- or run that command in a terminal. Dash notices the new file within seconds.
+
+The command signs in `gcloud` itself too. It writes the credentials file again, with gcloud's current
+project as its quota project (`--update-adc` alone would leave it without one). If you had set
+another with `gcloud auth application-default set-quota-project`, set it again afterwards. The button isn't offered for a
+credentials file `gcloud` doesn't write (a key, `$GOOGLE_APPLICATION_CREDENTIALS`).
 
 Tokens are requested with the `cloud-platform` scope and cached until a minute before they
 expire.
@@ -104,7 +122,9 @@ rebuilt from it when the database is made again.
 
 The connection's base URL is `https://www.googleapis.com` and it allows the hosts
 `[".googleapis.com"]`. Its `sign` adds a fresh `Authorization: Bearer` header. Exports:
-`account`, `credentialsFile`.
+`account`, `credentialsFile`, `signIn` (`needed`, `running`, `error`, `command`). A plugin that uses
+the connection can offer the same button: post the notification `DashGoogleSignInRequested` when the
+user clicks it, and check again on `DashGoogleSignInRestored`.
 
 ## Build & test
 

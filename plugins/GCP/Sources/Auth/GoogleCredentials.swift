@@ -8,19 +8,23 @@ enum GCPAuthError: LocalizedError, Equatable {
     case unsupportedCredentials(String)
     case invalidPrivateKey
     case oauth(status: Int, message: String)
+    /// Google no longer accepts the saved sign-in: it was revoked, or your organization limits
+    /// how long one lasts (`invalid_rapt`).
+    case signInExpired
 
     var errorDescription: String? {
         switch self {
         case .credentialsNotFound(let path): "No Google credentials at \(path). Run `gcloud auth application-default login` once, or choose a service-account key."
         case .unsupportedCredentials(let type): "Unsupported Google credentials type \"\(type)\"."
         case .invalidPrivateKey: "The service-account private key could not be read."
+        case .signInExpired: "Google needs you to sign in again."
         case .oauth(401, _): "Google OAuth rejected the credentials (401). Sign in again."
         case .oauth(let status, let message): "Google OAuth error \(status): \(message)"
         }
     }
 }
 
-/// Application Default Credentials read in-process: nothing is executed.
+/// Application Default Credentials read and refreshed in-process.
 ///
 /// Supports the two file formats `gcloud` writes:
 /// - `authorized_user` (`gcloud auth application-default login`): refresh-token grant;
@@ -31,12 +35,17 @@ actor GoogleCredentials {
     static let cloudPlatformScope = "https://www.googleapis.com/auth/cloud-platform"
     static let tokenURL = URL(string: "https://oauth2.googleapis.com/token")!
 
-    /// `$GOOGLE_APPLICATION_CREDENTIALS`, else gcloud's ADC file in `$CLOUDSDK_CONFIG` or
-    /// `~/.config/gcloud` (variables from your shell config count too).
+    /// `$GOOGLE_APPLICATION_CREDENTIALS`, else gcloud's ADC file (variables from your shell
+    /// config count too).
     static var defaultPath: URL {
         if let path = ShellEnvironment.value("GOOGLE_APPLICATION_CREDENTIALS"), !path.isEmpty {
             return URL(filePath: (path as NSString).expandingTildeInPath)
         }
+        return gcloudPath
+    }
+
+    /// The ADC file gcloud writes, in `$CLOUDSDK_CONFIG` or `~/.config/gcloud`.
+    static var gcloudPath: URL {
         let config = ShellEnvironment.value("CLOUDSDK_CONFIG").map { URL(filePath: ($0 as NSString).expandingTildeInPath) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/gcloud")
         return config.appending(path: "application_default_credentials.json")
@@ -88,7 +97,8 @@ actor GoogleCredentials {
         if let refreshing { return try await refreshing.value.0 }
         let request = try tokenRequest()
         let session = session
-        let task = Task { try await Self.exchange(request, session: session) }
+        let isUser = if case .authorizedUser = kind { true } else { false }
+        let task = Task { try await Self.exchange(request, isUser: isUser, session: session) }
         refreshing = task
         defer { refreshing = nil }
         let (token, expiry) = try await task.value
@@ -120,10 +130,12 @@ actor GoogleCredentials {
         return request
     }
 
-    private static func exchange(_ request: URLRequest, session: URLSession) async throws -> (String, Date) {
+    private static func exchange(_ request: URLRequest, isUser: Bool, session: URLSession) async throws -> (String, Date) {
         let (data, response) = try await session.data(for: request)
         let json = try? JSONValue.parse(data)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        // The refresh token itself is refused; a service account's key isn't something to sign in with.
+        if isUser, status == 400, json?["error"]?.string == "invalid_grant" { throw GCPAuthError.signInExpired }
         guard status == 200, let token = json?["access_token"]?.string else {
             throw GCPAuthError.oauth(status: status, message: json?["error_description"]?.string ?? json?["error"]?.string ?? "no access_token")
         }

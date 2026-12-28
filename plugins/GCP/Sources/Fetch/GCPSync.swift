@@ -24,6 +24,7 @@ extension GCPIntegration {
     /// Why the schedule can't fetch now.
     var syncBlocked: String? {
         guard credentials != nil else { return lastError ?? "Choose credentials first." }
+        if signInExpired { return GCPAuthError.signInExpired.errorDescription }
         if let until = IngestRateLimit.pausedUntil(service: Self.service, scope: storeScope, now: now()) {
             return "Google Cloud's rate limit is used up until \(until.formatted(date: .omitted, time: .shortened))."
         }

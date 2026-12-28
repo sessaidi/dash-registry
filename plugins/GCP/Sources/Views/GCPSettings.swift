@@ -22,10 +22,11 @@ struct GCPSettings: View {
                         await gcp.verify()
                     }
                 }
+                if gcp.signInNeeded || gcp.signIn.isRunning { signInRow }
             } header: {
                 Text("Account")
             } footer: {
-                Text("Default: the file written once by `gcloud auth application-default login` (\(GoogleCredentials.defaultPath.path)). Dash refreshes tokens itself over HTTPS; nothing is executed.")
+                Text("Default: the file written once by `gcloud auth application-default login` (\(GoogleCredentials.defaultPath.path)). Dash refreshes tokens itself over HTTPS. The only program it runs is gcloud, to sign in, when you click Sign In to Google.")
             }
             Section {
                 TextEditor(text: $gcp.projectsText).font(.body.monospaced()).frame(height: 60)
@@ -40,6 +41,27 @@ struct GCPSettings: View {
         .formStyle(.grouped)
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.json]) { result in
             if case .success(let url) = result { gcp.credentialsPath = url.path }
+        }
+    }
+
+    private var signInRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                if gcp.signIn.isRunning {
+                    ProgressView().controlSize(.small)
+                    Text("Finish signing in in your browser.")
+                    Spacer()
+                    Button("Cancel") { gcp.signIn.cancel() }
+                } else {
+                    Text("Opens your browser. Runs `\(GoogleSignIn.command)`, which signs gcloud in too.")
+                        .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    Spacer()
+                    Button("Sign In to Google…") { gcp.signInAgain() }.buttonStyle(.borderedProminent)
+                }
+            }
+            if let error = gcp.signIn.error {
+                Text(error).font(.callout).foregroundStyle(Tone.danger.color).textSelection(.enabled)
+            }
         }
     }
 }

@@ -156,9 +156,9 @@ struct GCPPluginTests {
     }
 
     @Test func oauthErrorsAreReported() async throws {
-        let session = StubProtocol.session { _, _ in (400, json(["error": "invalid_grant", "error_description": "Token has been expired or revoked."])) }
+        let session = StubProtocol.session { _, _ in (400, json(["error": "invalid_client", "error_description": "The OAuth client was not found."])) }
         let credentials = try GoogleCredentials(json: authorizedUser, session: session)
-        await #expect(throws: GCPAuthError.oauth(status: 400, message: "Token has been expired or revoked.")) {
+        await #expect(throws: GCPAuthError.oauth(status: 400, message: "The OAuth client was not found.")) {
             try await credentials.accessToken()
         }
     }
