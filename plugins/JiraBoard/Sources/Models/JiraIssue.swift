@@ -41,6 +41,11 @@ final class JiraIssue {
         self.url = url
     }
 
+    /// The tickets the user follows, the last updated first: what a board shows.
+    static var followedFirstUpdated: FetchDescriptor<JiraIssue> {
+        FetchDescriptor(predicate: #Predicate { $0.followed }, sortBy: [SortDescriptor(\.updated, order: .reverse)])
+    }
+
     func apply(_ issue: JiraClient.Issue) {
         if summary != issue.summary { summary = issue.summary }
         if statusID != issue.statusID { statusID = issue.statusID }

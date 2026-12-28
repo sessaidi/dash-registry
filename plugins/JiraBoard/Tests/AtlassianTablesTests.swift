@@ -64,6 +64,17 @@ struct AtlassianTablesTests {
         #expect(listed.array?.first?["summary"] == "Migrate order history" && listed.array?.first?["points"] == 5)
     }
 
+    /// The board reads only what it shows: every ticket read is tracked by SwiftUI at each redraw.
+    @Test func theBoardReadsOnlyFollowedTickets() async throws {
+        let (feature, host, atlassian) = makeFeature(host: "followed.test", boardID: "7", followJQL: "assignee = currentUser()")
+        defer { withExtendedLifetime(host) {} }
+        let older = issueItem("WEB-1", updated: "2026-03-01T10:00:00.000+0000"), newer = issueItem("WEB-3", updated: "2026-03-05T10:00:00.000+0000")
+        JiraBoardFeatureTests.serve(atlassian, board: [older, issueItem("WEB-2"), newer], followed: [older, newer])
+        await feature.sync()
+        #expect(try host.storage.fetchCount(FetchDescriptor<JiraIssue>()) == 3)
+        #expect(try host.storage.fetch(JiraIssue.followedFirstUpdated).map(\.key) == ["WEB-3", "WEB-1"])
+    }
+
     @Test func anotherSchemaVersionIsNotRead() throws {
         for (version, isRead) in [(AtlassianSchema.version + 1, false), (AtlassianSchema.version, true)] {
             let (feature, host, atlassian) = makeFeature(host: "schema.test")

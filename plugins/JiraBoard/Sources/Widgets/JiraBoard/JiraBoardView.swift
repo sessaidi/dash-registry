@@ -13,7 +13,9 @@ struct JiraBoardView: View {
     let query: WidgetQuery?
     let queryText: String
     @State private var queryKeys: [String]?
-    @Query(sort: \JiraIssue.updated, order: .reverse) private var issues: [JiraIssue]
+    /// The followed tickets only, the ones a board shows: SwiftUI tracks each field of each ticket
+    /// read here, at every redraw, and a board's other tickets are many more.
+    @Query(JiraIssue.followedFirstUpdated) private var issues: [JiraIssue]
     /// Bumped when an integration stores data: Atlassian's tables (what a ticket says) can change
     /// without Jira Board's own rows changing.
     @State private var storedRevision = 0
@@ -42,7 +44,8 @@ struct JiraBoardView: View {
         return config
     }
 
-    /// What the board shows: the mode and Dashii's narrowing, then the DashQL query.
+    /// What the board shows: the mode and Dashii's narrowing, then the DashQL query. It reads the
+    /// store: `body` works it out once and hands it on.
     private var visible: [JiraTicket] { QueryRows.ordered(narrowed, by: queryKeys) }
 
     private func row(_ ticket: JiraTicket) -> JSONValue {
@@ -57,7 +60,9 @@ struct JiraBoardView: View {
     }
 
     var body: some View {
-        board
+        let narrowed = narrowed
+        let visible = QueryRows.ordered(narrowed, by: queryKeys)
+        board(visible)
             .onReceive(NotificationCenter.default.publisher(for: IngestNotification.name)) { note in
                 if (note.userInfo?["kind"] as? String)?.hasPrefix("jira.") == true { storedRevision += 1 }
             }
@@ -92,7 +97,7 @@ struct JiraBoardView: View {
                 // Actions change what's shown for now, never the saved settings.
                 var view = effective
                 let outcome = try JiraBoardActions.perform(name, input, config: &view, search: &search, status: &status,
-                                                           tickets: visible, boards: (jira?.boards ?? []).map { ($0.id, $0.name) }, columns: columns)
+                                                           tickets: self.visible, boards: (jira?.boards ?? []).map { ($0.id, $0.name) }, columns: columns)
                 // `clear` also drops Dashii's temporary mode, board and hide-done.
                 override = name == "clear" || view == config ? nil : view
                 if let ticket = outcome.select {
@@ -104,15 +109,14 @@ struct JiraBoardView: View {
             .onChange(of: config) { override = nil }
             .onExitCommand { selectedKey = nil }
             .reportsSelection(selectedKey.flatMap { key in issues.first { $0.key == key }?.queryRow })
-            .reportsWidgetState(state)
+            .reportsWidgetState(state(visible))
             .task(id: QueryRows.key(queryText, narrowed, row: row)) {
                 queryKeys = await QueryRows.ids(query, narrowed, row: row)
             }
     }
 
-    private var state: JSONValue {
+    private func state(_ visible: [JiraTicket]) -> JSONValue {
         let config = resolvedConfig
-        let visible = visible
         return [
             "mode": .string(config.mode), "hide_done": .bool(config.hideDone),
             "board": jira?.boards.first { $0.id == config.board }.map { .string($0.name) } ?? .null,
@@ -124,9 +128,8 @@ struct JiraBoardView: View {
         ]
     }
 
-    private var board: some View {
+    private func board(_ visible: [JiraTicket]) -> some View {
         let config = resolvedConfig
-        let visible = visible
         return Group {
             if let jira, (try? jira.client) == nil {
                 setupPrompt
