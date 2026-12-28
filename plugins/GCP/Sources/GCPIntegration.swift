@@ -17,7 +17,7 @@ final class GCPIntegration: Integration {
     let name = "Google Cloud"
     let systemImage = "cloud"
     let metadata = ExtensionMetadata(
-        version: "1.10.0", author: .dash, summary: "Google credentials refreshed in-process; fetchers and readers for GKE, Cloud Run, Pub/Sub, Cloud SQL, Artifact Registry, IAM, Compute, Cloud Build, Error Reporting, logs and metrics.",
+        version: "1.11.0", author: .dash, summary: "Google credentials refreshed in-process; fetchers and readers for GKE, Cloud Run, Pub/Sub, Cloud SQL, Artifact Registry, IAM, Compute, Cloud Build, Error Reporting, logs and metrics.",
         category: .cloud, tags: ["gcp", "google", "cloud", "gke", "cloud-run", "pubsub"], homepage: "https://github.com/sessaidi/dash", minimumDashKit: "2.8.0")
 
     static let baseURL = URL(string: "https://www.googleapis.com")!
