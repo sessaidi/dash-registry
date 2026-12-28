@@ -265,7 +265,8 @@
         "provides": [
           "kubernetes",
           "kubernetes-pods"
-        ]
+        ],
+        "sha256": "d84929b15d9b01c839ed8d7ce4d91f79528080fb06e79a063d94cadf7d11d0e1"
       },
       "description": "Your kubeconfig's clusters, read in-process, with a Pods widget and crash-loop alerts.",
       "icon": "circle.hexagongrid",
