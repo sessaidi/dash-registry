@@ -69,6 +69,58 @@ struct IntegrationTests {
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer ya29.fake-google-token")
     }
 
+    @Test func anExpiredGoogleSignInIsSaidAndRecoveredFrom() async throws {
+        let k8s = try makeIntegration(Kubeconfigs.gke.replacingOccurrences(of: "https://34.123.45.67", with: "https://gke-expired.test"))
+        StubProtocol.serve("gke-expired.test", json: #"{"gitVersion":"v1.30.5-gke.1"}"#)
+        let google = FakeGCP()
+        google.signInNeeded = true
+        let host = FakeHost([k8s, google])
+        k8s.start(host: host)
+        defer { k8s.stop() }
+        await k8s.verify()
+        #expect(k8s.googleSignInNeeded)
+        #expect(k8s.connectionState == .failed("Google needs you to sign in again."))
+        #expect(k8s.syncBlocked == "Google needs you to sign in again.")
+        #expect(StubProtocol.requests("gke-expired.test").isEmpty)
+
+        // The button asks Google Cloud, which says when it's done.
+        var asked = 0
+        let observer = NotificationCenter.default.addObserver(forName: GoogleSignInNotice.requested, object: nil, queue: nil) { _ in MainActor.assumeIsolated { asked += 1 } }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        k8s.signInToGoogle()
+        #expect(asked == 1)
+        google.signInNeeded = false
+        NotificationCenter.default.post(name: GoogleSignInNotice.restored, object: nil)
+        for _ in 0..<500 where k8s.serverVersion == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(k8s.connectionState == .connected("gke_acme-prod_us-central1_main · Kubernetes v1.30.5-gke.1"))
+        #expect(k8s.syncBlocked == nil)
+        withExtendedLifetime(host) {}
+    }
+
+    @Test func googleSignInOnlyConcernsContextsThatUseIt() throws {
+        let google = FakeGCP()
+        google.signInNeeded = true
+        let k8s = try makeIntegration(singleContext(host: "token-only.test", user: ["token: t"]))
+        let host = FakeHost([k8s, google])
+        k8s.start(host: host)
+        defer { k8s.stop() }
+        #expect(k8s.googleSignIn == nil && !k8s.googleSignInNeeded && k8s.syncBlocked == nil)
+        // An older Google Cloud plugin doesn't say: no button that would do nothing.
+        let gke = try makeIntegration(Kubeconfigs.gke)
+        let other = FakeHost([gke, google])
+        gke.start(host: other)
+        defer { gke.stop() }
+        #expect(gke.googleSignInNeeded)
+        google.saysSignIn = false
+        #expect(gke.googleSignIn == nil && !gke.googleSignInNeeded)
+        google.saysSignIn = true
+        // Turned off, it gives tokens but doesn't listen: no button, and fetching isn't held back
+        // (its next request finds the new sign-in).
+        other.disabled = ["gcp"]
+        #expect(gke.googleSignIn == nil && gke.syncBlocked == nil && gke.googleIsTurnedOff && !k8s.googleIsTurnedOff)
+        withExtendedLifetime((host, other)) {}
+    }
+
     @Test func unsupportedExecIsReported() throws {
         let k8s = try makeIntegration(Kubeconfigs.eks)
         #expect(!k8s.isConnected)

@@ -17,6 +17,7 @@ extension KubernetesIntegration {
 
     /// Why the schedule can't fetch now.
     var syncBlocked: String? {
+        if googleSignInNeeded { return GoogleSignInNotice.message }
         if connection == nil { return blockingProblem ?? "Set up Kubernetes in Settings › Kubernetes." }
         return credentialsRejected ? "The cluster rejected the credentials." : nil
     }

@@ -5,6 +5,14 @@ import Ingestor
 import Observation
 import SwiftUI
 
+/// What Google Cloud's plugin and this one say to each other about signing in. The names are the
+/// `gcp` plugin's (see its README): the two share no code.
+enum GoogleSignInNotice {
+    static let requested = Notification.Name("DashGoogleSignInRequested")
+    static let restored = Notification.Name("DashGoogleSignInRestored")
+    static let message = "Google needs you to sign in again."
+}
+
 /// Layer 1 for Kubernetes: the kubeconfig read in-process ($KUBECONFIG's first file or
 /// ~/.kube/config), one context at a time. No kubectl and no credential plugins are run:
 /// tokens, token files, basic auth and client certificates are used directly, and
@@ -55,6 +63,7 @@ final class KubernetesIntegration: Integration {
     @ObservationIgnored var googleConnection: @MainActor @Sendable () -> IntegrationConnection?
     /// What's kept fetched while Dash runs (Settings › Kubernetes).
     let schedule: IngestSchedule
+    @ObservationIgnored private var signInObserver: (any NSObjectProtocol)?
     /// The tables, once started.
     @ObservationIgnored var database: IngestDatabase?
 
@@ -85,6 +94,23 @@ final class KubernetesIntegration: Integration {
     var needsGoogle: Bool { resolved?.auth == .gcp }
     var googleAvailable: Bool { googleConnection() != nil }
 
+    /// Where Google Cloud's sign-in stands (its `exports["signIn"]`: needed, running, error), for
+    /// a context that uses its token. nil with a Google Cloud plugin that doesn't say, or that is
+    /// turned off: it gives tokens but doesn't listen.
+    var googleSignIn: JSONValue? {
+        guard needsGoogle, let host, let google = host.integration("gcp"), host.isEnabled(google) else { return nil }
+        return google.exports["signIn"]
+    }
+    /// Google Cloud is installed but off, so nobody would answer the sign-in button.
+    var googleIsTurnedOff: Bool {
+        guard needsGoogle, let host, let google = host.integration("gcp") else { return false }
+        return !host.isEnabled(google)
+    }
+    var googleSignInNeeded: Bool { googleSignIn?["needed"]?.bool == true }
+
+    /// Asks Google Cloud to sign in again, in the browser. For the user's click only.
+    func signInToGoogle() { NotificationCenter.default.post(name: GoogleSignInNotice.requested, object: nil) }
+
     /// Why the context can't be used at all (nil when it can).
     var blockingProblem: String? {
         if let loadError { return loadError }
@@ -99,6 +125,7 @@ final class KubernetesIntegration: Integration {
 
     var connectionState: ConnectionState {
         if isChecking { return .checking }
+        if googleSignInNeeded { return .failed(GoogleSignInNotice.message) }
         if let problem = blockingProblem { return .failed(problem) }
         if let lastError { return .failed(lastError) }
         guard let resolved else { return .notConfigured }
@@ -209,12 +236,21 @@ final class KubernetesIntegration: Integration {
     func start(host: any ExtensionContext) {
         self.host = host
         openDatabase(host)
+        // Google Cloud can give a token again: what this pane says is out of date.
+        signInObserver = NotificationCenter.default.addObserver(forName: GoogleSignInNotice.restored, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.needsGoogle else { return }
+                Task { await self.verify() }
+            }
+        }
         Task { await verify() }
         schedule.start(host: host)
     }
 
     func stop() {
         schedule.stop()
+        if let signInObserver { NotificationCenter.default.removeObserver(signInObserver) }
+        signInObserver = nil
     }
 
     /// GET /version: proves the server, trust and credentials work.

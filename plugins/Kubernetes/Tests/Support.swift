@@ -66,9 +66,16 @@ final class FakeGCP: Integration {
     let id = "gcp"
     let name = "Google Cloud"
     let systemImage = "cloud"
-    var isConnected: Bool { true }
+    var isConnected: Bool { !signInNeeded }
+    /// Google refuses the saved sign-in.
+    var signInNeeded = false
+    /// nil: a plugin from before it said so.
+    var saysSignIn = true
+    var exports: JSONValue { saysSignIn ? ["signIn": ["needed": .bool(signInNeeded), "running": false, "error": .null]] : [:] }
     var connection: IntegrationConnection? {
-        IntegrationConnection(baseURL: URL(string: "https://www.googleapis.com")!, hosts: [".googleapis.com"]) { request in
+        let refused = signInNeeded
+        return IntegrationConnection(baseURL: URL(string: "https://www.googleapis.com")!, hosts: [".googleapis.com"]) { request in
+            if refused { throw ToolError("Google needs you to sign in again.") }
             var request = request
             request.setValue("Bearer ya29.fake-google-token", forHTTPHeaderField: "Authorization")
             return request
@@ -90,7 +97,8 @@ final class FakeHost: ExtensionContext, @unchecked Sendable {
         self.extensions = extensions
     }
 
-    func isEnabled(_ item: any DashExtension) -> Bool { true }
+    var disabled: Set<String> = []
+    func isEnabled(_ item: any DashExtension) -> Bool { !disabled.contains(item.id) }
     func askDashii(_ prompt: String) {}
     func openManager(_ extensionID: String?) {}
     func addWidget(kind: String) throws {}

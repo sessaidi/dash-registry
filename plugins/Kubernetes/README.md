@@ -41,6 +41,8 @@ Settings › Kubernetes:
   `default`.
 - **Server**, **Authentication**, **Trust**: what Dash resolved for the context.
 - **Reload kubeconfig** re-reads the file. **Check** calls `GET /version`.
+- **Sign In to Google…**: shown when the context uses Google Cloud's token and Google wants a new
+  sign-in. Google Cloud (1.11.0 or later, turned on) opens your browser; the schedule waits until it's done.
 - **Keep fetched**: while Dash runs, it fetches on a schedule. Each line has an on/off switch
   and an interval, shows when it last ran and what it stored, and has **Run now**. The lines
   are the pods of the namespace (`k8s.pods`, every 5 minutes, on), its warning events (every

@@ -41,15 +41,38 @@ struct KubernetesSettings: View {
                     Button("Reload kubeconfig") { kubernetes.reload(); Task { await kubernetes.verify() } }
                     AsyncButton("Check") { await kubernetes.verify() }
                 }
+                if kubernetes.googleIsTurnedOff, case .failed = kubernetes.connectionState {
+                    Text("Google Cloud is turned off. Turn it on to sign in to Google from here.").font(.callout).foregroundStyle(.secondary)
+                }
+                if let signIn = kubernetes.googleSignIn, kubernetes.googleSignInNeeded || signIn["running"]?.bool == true { googleSignInRow(signIn) }
             } header: {
                 Text("Cluster")
             } footer: {
-                Text("Dash reads $KUBECONFIG (first file) or ~/.kube/config itself; nothing is executed. Supported: tokens, token files, basic auth, client certificates (RSA/ECDSA), and gke-gcloud-auth-plugin through Google Cloud. Other exec plugins (aws, kubelogin…) aren't.")
+                Text("Dash reads $KUBECONFIG (first file) or ~/.kube/config itself, and runs no kubectl or credential plugin. Supported: tokens, token files, basic auth, client certificates (RSA/ECDSA), and gke-gcloud-auth-plugin through Google Cloud. Other exec plugins (aws, kubelogin…) aren't.")
             }
             IngestScheduleSection(kubernetes.schedule, footer: "While Dash runs, it fetches these from the cluster on their cycle, so widgets, Dashii and agents find them stored. "
                                   + "Anything else is fetched when something needs it.")
         }
         .formStyle(.grouped)
+    }
+
+    private func googleSignInRow(_ signIn: JSONValue) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                if signIn["running"]?.bool == true {
+                    ProgressView().controlSize(.small)
+                    Text("Finish signing in in your browser.")
+                    Spacer()
+                } else {
+                    Text("This cluster uses your Google sign-in. Opens your browser.").font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Sign In to Google…") { kubernetes.signInToGoogle() }.buttonStyle(.borderedProminent)
+                }
+            }
+            if let error = signIn["error"]?.string {
+                Text(error).font(.callout).foregroundStyle(Tone.danger.color).textSelection(.enabled)
+            }
+        }
     }
 
     private func authLabel(_ resolved: ResolvedContext) -> String {
