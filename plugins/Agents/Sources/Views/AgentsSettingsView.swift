@@ -14,7 +14,9 @@ struct AgentsSettingsView: View {
                 Text("Agents run on Dashii's engine (Claude Code) with your login.")
             }
             Section {
-                TextField("Code folder", text: $agents.codeRoot, prompt: Text("~/Codes"))
+                TextField("Code folder", text: $agents.codeRoot, prompt: Text("~/Code"))
+                TextField("Worktrees folder", text: $agents.worktreeRoot, prompt: Text(AgentsExtension.defaultWorktreeRoot))
+                Toggle("Remove a worktree once its PR is opened", isOn: $agents.removeWorktreeAfterPR)
                 Picker("Open files in", selection: Binding(
                     get: { Editor.preferred },
                     set: { DashStorage.defaults.set($0.rawValue, forKey: "agents.editor") })) {
@@ -28,7 +30,7 @@ struct AgentsSettingsView: View {
             } header: {
                 Text("Repositories")
             } footer: {
-                Text("One per line: Jira project key = repository (owner/name, cloned into the code folder when missing) or a local path, e.g. KAN=acme/billing-api. Worktrees go in <clone>/.worktrees/<branch>.")
+                Text("One per line: Jira project key = repository (owner/name, cloned into <code folder>/<owner>/<repository> when missing) or a local path, e.g. KAN=acme/billing-api. Worktrees go in <worktrees folder>/<ticket>/<repository>, and are removed after the draft PR is opened when nothing is uncommitted or unpushed (the branch stays).")
             }
             Section {
                 Picker("While implementing", selection: $agents.implementPermissionMode) {

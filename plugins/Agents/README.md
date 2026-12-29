@@ -155,3 +155,14 @@ scripts/build-plugins.sh Agents          # build and zip without the tests
 The script writes `dist/agents-1.17.0.dashplugin.zip` and regenerates `registry.json`. To try a
 build in a running Dash, copy `build/Agents/Build/Products/Release/AgentsPlugin.dashplugin`
 into `~/Library/Application Support/Dash/Plugins`.
+
+## Worktrees, clones and the services a ticket affects
+
+- **Clones:** `<code folder>/<owner>/<repo>` (default `~/Code`); a clone already at `<code folder>/<repo>` is reused.
+- **Worktrees:** `<worktrees folder>/<ticket>/<repo>` (default `~/Library/Application Support/Dash/Worktrees`, a setting).
+  Once the draft PR is open, the worktree is removed if nothing is uncommitted or unpushed (a setting);
+  `agents_ensure_worktree` recreates it from the branch.
+- **Impact:** the plan ends with an `impact` block (one `service | owner/repo` per line).
+  `agents_impact` checks it against Knowledge's graph from the gateway down: each service is
+  confirmed, on the path to one, or unverified. Workspaces builds a ticket's workspace from it.
+
