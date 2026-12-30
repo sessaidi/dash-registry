@@ -7,8 +7,15 @@ import Ingestor
 /// Features never write to GitHub themselves: Pull Requests' buttons `perform` these (the user's
 /// click), and Dashii, agents and Flows `propose` them (the user approves each). Where it's cheap,
 /// an action reads what it changes first so the queue can offer Undo.
+///
+/// Inputs are checked and written the way GitHub gets them when an action is asked for: the card
+/// is drawn from that, so it can't say one thing and do another.
 extension GitHubIntegration {
     var executors: [ActionExecutor] {
+        uncheckedExecutors.map { executor in executor.resolving { try Self.settled(executor.id, $0) } }
+    }
+
+    private var uncheckedExecutors: [ActionExecutor] {
         let repo = JSONSchema.string("Repository, owner/name.")
         let number = JSONSchema.integer("Pull request number.")
         let pull: @MainActor (JSONValue) -> String = { "\($0.string("repo"))#\($0["number"]?.int ?? 0)" }
@@ -38,7 +45,11 @@ extension GitHubIntegration {
                              "title": JSONSchema.string("Title."), "body": JSONSchema.string("Markdown description."),
                              "draft": JSONSchema.boolean("Open as draft (default true).")],
                 required: ["repo", "head", "title"], risk: .medium, target: { "\($0.string("repo")):\($0.string("head"))" },
-                describe: { "Open a pull request on \($0.string("repo")) from \($0.string("head")): “\(Self.preview($0.string("title")))”" },
+                describe: { input in
+                    let base = input.string("base")
+                    return "Open a \(input["draft"]?.bool == false ? "" : "draft ")pull request on \(input.string("repo")) from \(input.string("head"))"
+                        + (base.isEmpty ? "" : " into \(base)") + ": “\(Self.preview(input.string("title")))”"
+                },
                 undo: { input, _, result in
                     result["number"]?.int.map { ActionUndo(action: "github.pull.close", input: ["repo": input["repo"] ?? nil, "number": .number(Double($0))]) }
                 }
@@ -154,7 +165,8 @@ extension GitHubIntegration {
                 required: ["repo", "number", "event"], risk: .medium, target: pull,
                 describe: { input in
                     let verb = switch input.string("event") { case "APPROVE": "Approve"; case "REQUEST_CHANGES": "Request changes on"; default: "Review" }
-                    return "\(verb) \(pull(input))"
+                    let body = input.string("body")
+                    return "\(verb) \(pull(input))" + (body.isEmpty ? "" : ": “\(Self.preview(body))”")
                 }
             ) { [weak self] input in
                 guard let self else { throw ToolError("GitHub isn't ready.") }
@@ -220,6 +232,22 @@ extension GitHubIntegration {
         } catch let error as HTTPError where error.status == 404 {}
     }
 
+    /// The input as GitHub will get it, or an error when it couldn't run.
+    nonisolated static func settled(_ action: String, _ input: JSONValue) throws -> JSONValue {
+        guard var fields = input.object else { throw ToolError("Give the action's input.") }
+        if let repo = fields["repo"], repo != .null { fields["repo"] = .string(try slug(input)) }
+        if let method = fields["method"]?.string, action == "github.pull.merge" {
+            guard ["merge", "squash", "rebase"].contains(method.lowercased()) else { throw ToolError("method is merge, squash or rebase.") }
+            fields["method"] = .string(method.lowercased())
+        }
+        if action == "github.review.submit" {
+            let event = input.string("event").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            guard ["APPROVE", "REQUEST_CHANGES", "COMMENT"].contains(event) else { throw ToolError("event is APPROVE, REQUEST_CHANGES or COMMENT.") }
+            fields["event"] = .string(event)
+        }
+        return .object(fields)
+    }
+
     nonisolated static func pullInput(_ input: JSONValue) throws -> (String, Int) {
         guard let number = input["number"]?.int, number > 0 else { throw ToolError("Give the pull request's number.") }
         return (try slug(input), number)
@@ -243,7 +271,9 @@ extension GitHubIntegration {
 
     /// The start of a text, for approval cards.
     nonisolated static func preview(_ text: String) -> String {
-        let line = text.split(separator: "\n").first.map(String.init) ?? ""
-        return line.count > 80 ? String(line.prefix(79)) + "…" : line
+        let lines = text.split(whereSeparator: \.isNewline)
+        let line = lines.first.map(String.init) ?? ""
+        // "…" also says there's more below: the card shows it all under Input.
+        return line.count > 80 ? String(line.prefix(79)) + "…" : lines.count > 1 ? line + " …" : line
     }
 }

@@ -86,6 +86,11 @@ extension GitHubIntegrationTests {
         let github = make()
         let dash = try TestHost([github])
         await #expect(throws: ToolError.self) { try await dash.perform("github.review.submit", ["repo": "acme/api", "number": 12, "event": "LGTM"]) }
+        // The card says what GitHub will get, however it was asked for.
+        let review = try await dash.propose("github.review.submit", ["repo": " acme/api ", "number": 12, "event": "approve", "body": "Ship it\n\nand merge"], by: .dashii)
+        #expect(review.summary == "Approve acme/api#12: “Ship it …”" && review.input["event"] == "APPROVE" && review.input["repo"] == "acme/api")
+        let opened = try await dash.propose("github.pull.create", ["repo": "acme/api", "head": "feat/a", "base": "release", "title": "A", "draft": false], by: .dashii)
+        #expect(opened.summary == "Open a pull request on acme/api from feat/a into release: “A”")
         await #expect(throws: ToolError.self) { try await dash.perform("github.pull.comment", ["repo": "acme/api", "number": 12, "body": "  "]) }
         await #expect(throws: ToolError.self) { try await dash.perform("github.pull.merge", ["repo": "../api", "number": 12]) }
         let created = try await dash.perform("github.pull.create", ["repo": "acme/api", "head": "feat/kan-12", "title": "Renew invoices"])

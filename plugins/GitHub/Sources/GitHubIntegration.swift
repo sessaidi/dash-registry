@@ -19,9 +19,9 @@ final class GitHubIntegration: Integration {
     let name = "GitHub"
     let systemImage = "chevron.left.forwardslash.chevron.right"
     let metadata = ExtensionMetadata(
-        version: "1.17.0", author: .dash, summary: "GitHub account, API URL and the repositories you watch.",
+        version: "1.17.1", author: .dash, summary: "GitHub account, API URL and the repositories you watch.",
         category: .sourceControl, tags: ["github", "git", "pull requests"], homepage: "https://github.com/sessaidi/dash",
-        minimumDashKit: "2.8.0")
+        minimumDashKit: "2.9.0")
     let secretKeys = [SecretKey("token", "Personal access token")]
     let secrets: SecretStore? = SecretStore(extensionID: "github", legacy: ["token": "github"])
 
