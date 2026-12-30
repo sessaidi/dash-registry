@@ -7,14 +7,14 @@
       "id": "aws",
       "name": "AWS",
       "kind": "integration",
-      "version": "1.9.0",
+      "version": "1.9.1",
       "plugin": {
-        "download": "dist/aws-1.9.0.dashplugin.zip",
-        "minimumDashKit": "2.8.0",
+        "download": "dist/aws-1.9.1.dashplugin.zip",
+        "minimumDashKit": "2.9.0",
         "provides": [
           "aws"
         ],
-        "sha256": "8a37407a681b6e3b703bf5a2525c0d9e41997b6c51f9dd4db164462c2a64092b"
+        "sha256": "4965eb04e20452b6a474be4a728f841b94d36026380c334c42322aaccb830004"
       },
       "description": "Profiles from ~/.aws (keys or SSO), SigV4-signed in-process.",
       "icon": "server.rack",
@@ -52,14 +52,14 @@
       "id": "atlassian",
       "name": "Atlassian",
       "kind": "integration",
-      "version": "1.12.0",
+      "version": "1.12.1",
       "plugin": {
-        "download": "dist/atlassian-1.12.0.dashplugin.zip",
-        "minimumDashKit": "2.8.0",
+        "download": "dist/atlassian-1.12.1.dashplugin.zip",
+        "minimumDashKit": "2.9.0",
         "provides": [
           "atlassian"
         ],
-        "sha256": "155abfac25cbcb63daab38fe76834be4da3a05bedbb0303897bb6c9cdaaab862"
+        "sha256": "def1339ee7f815fd7e0859c4c760592e9a840af14845354ad454ed8270d1c0d8"
       },
       "description": "Jira and Confluence Cloud with one site, email and API token.",
       "icon": "square.stack.3d.up",
@@ -99,14 +99,14 @@
       "id": "daily-standup",
       "name": "Daily Standup",
       "kind": "feature",
-      "version": "1.10.0",
+      "version": "1.10.1",
       "plugin": {
-        "download": "dist/daily-standup-1.10.0.dashplugin.zip",
+        "download": "dist/daily-standup-1.10.1.dashplugin.zip",
         "minimumDashKit": "2.8.0",
         "provides": [
           "daily-standup"
         ],
-        "sha256": "bc3118eac7ff1f535344e5886bf8815a9f9facd70626c5536c3f03f34e81854b"
+        "sha256": "67b637c7a8879042defed32386a781a8248084f9daaf391176142e22db4af1e6"
       },
       "description": "Your daily standup update from commits, PRs, tickets and agents; blockers tracked day to day; Zoom standups followed live and reported.",
       "icon": "person.3.sequence",
@@ -128,14 +128,14 @@
       "id": "datadog",
       "name": "Datadog",
       "kind": "integration",
-      "version": "1.10.0",
+      "version": "1.10.1",
       "plugin": {
-        "download": "dist/datadog-1.10.0.dashplugin.zip",
-        "minimumDashKit": "2.8.0",
+        "download": "dist/datadog-1.10.1.dashplugin.zip",
+        "minimumDashKit": "2.9.0",
         "provides": [
           "datadog"
         ],
-        "sha256": "e564b1a092c7ccf594eddd0baf3869dc3aed8e562f2daa74be40debad9d10472"
+        "sha256": "2e7a159ba1771d5aa37d243213c7f44bd86fb04c87dc32be264f9abcdf155181"
       },
       "description": "Your Datadog site, read-only: monitors, metrics, logs, events, incidents, dashboards, SLOs, hosts and services, plus a monitors widget.",
       "icon": "dog",
@@ -149,15 +149,15 @@
       "id": "docker",
       "name": "Docker",
       "kind": "integration",
-      "version": "1.12.0",
+      "version": "1.12.1",
       "plugin": {
-        "download": "dist/docker-1.12.0.dashplugin.zip",
-        "minimumDashKit": "2.8.0",
+        "download": "dist/docker-1.12.1.dashplugin.zip",
+        "minimumDashKit": "2.9.0",
         "provides": [
           "docker",
           "docker-containers"
         ],
-        "sha256": "299149e747425f8e9e9cae447803f3fbaf7288214304c44204cd985af9fbdbba"
+        "sha256": "000529f739e1f83b1f21d09d1e1c6b1f998b56aa81c8292eb7cda2d9963146ac"
       },
       "description": "Local Docker containers through the Engine API socket, with a Containers widget and crash alerts.",
       "icon": "shippingbox",
@@ -171,14 +171,14 @@
       "id": "gcp",
       "name": "Google Cloud",
       "kind": "integration",
-      "version": "1.11.0",
+      "version": "1.11.1",
       "plugin": {
-        "download": "dist/gcp-1.11.0.dashplugin.zip",
-        "minimumDashKit": "2.8.0",
+        "download": "dist/gcp-1.11.1.dashplugin.zip",
+        "minimumDashKit": "2.9.0",
         "provides": [
           "gcp"
         ],
-        "sha256": "47972da28f7ee0c578774d3bba3f05e16a75745fc0e823ff81587143d15cafe1"
+        "sha256": "3804792e35340ece843e8d2c51573990476bc6af93140781a2d4d8b55cf9a588"
       },
       "description": "Google credentials refreshed in-process; signs *.googleapis.com requests.",
       "icon": "cloud",
@@ -192,14 +192,14 @@
       "id": "github",
       "name": "GitHub",
       "kind": "integration",
-      "version": "1.17.0",
+      "version": "1.17.1",
       "plugin": {
-        "download": "dist/github-1.17.0.dashplugin.zip",
-        "minimumDashKit": "2.8.0",
+        "download": "dist/github-1.17.1.dashplugin.zip",
+        "minimumDashKit": "2.9.0",
         "provides": [
           "github"
         ],
-        "sha256": "5093c029ea3169767dceb91c23224abf5969cbd1bb7312f29136e6120bb03ec0"
+        "sha256": "06c7dbfaa04906bfe6740c84ed50bff0295b01f906e9837111547910210599e5"
       },
       "description": "GitHub account, API URL and the repositories you watch.",
       "icon": "chevron.left.forwardslash.chevron.right",
@@ -213,14 +213,14 @@
       "id": "gitlab",
       "name": "GitLab",
       "kind": "integration",
-      "version": "1.9.0",
+      "version": "1.9.1",
       "plugin": {
-        "download": "dist/gitlab-1.9.0.dashplugin.zip",
-        "minimumDashKit": "2.8.0",
+        "download": "dist/gitlab-1.9.1.dashplugin.zip",
+        "minimumDashKit": "2.9.0",
         "provides": [
           "gitlab"
         ],
-        "sha256": "ab97aece1ae47106dec044a2786acca5a1607916cbfab9f0d6694d98964ca6cb"
+        "sha256": "52144e92809faa54315d595de71b2f86db3033a25fbaa4a8987d1a69bb6ebe53"
       },
       "description": "gitlab.com or self-managed: token, instance URL and watched projects.",
       "icon": "point.3.connected.trianglepath.dotted",
@@ -258,15 +258,15 @@
       "id": "kubernetes",
       "name": "Kubernetes",
       "kind": "integration",
-      "version": "1.18.0",
+      "version": "1.18.1",
       "plugin": {
-        "download": "dist/kubernetes-1.18.0.dashplugin.zip",
-        "minimumDashKit": "2.8.0",
+        "download": "dist/kubernetes-1.18.1.dashplugin.zip",
+        "minimumDashKit": "2.9.0",
         "provides": [
           "kubernetes",
           "kubernetes-pods"
         ],
-        "sha256": "d84929b15d9b01c839ed8d7ce4d91f79528080fb06e79a063d94cadf7d11d0e1"
+        "sha256": "b69b87b9099478d9ed5b32e782f37cd9b5a5d6c2ba3da3d41744ff3c8963a81f"
       },
       "description": "Your kubeconfig's clusters, read in-process, with a Pods widget and crash-loop alerts.",
       "icon": "circle.hexagongrid",
