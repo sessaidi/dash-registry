@@ -10,7 +10,7 @@ Your daily standup, every working day:
 | | |
 |---|---|
 | Plugin id | `daily-standup` |
-| Version | 1.7.0 |
+| Version | 1.10.1 |
 | Minimum DashKit | 2.8.0 |
 | Layer | feature |
 | Requires | `zoom` |
@@ -89,5 +89,5 @@ once it's over. Without one, the configured time and Zoom days apply.
 ## Build & test
 
 ```sh
-TEST=1 scripts/build-plugins.sh DailyStandup   # writes dist/daily-standup-1.10.0.dashplugin.zip
+TEST=1 scripts/build-plugins.sh DailyStandup   # writes dist/daily-standup-1.10.1.dashplugin.zip
 ```

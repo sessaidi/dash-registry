@@ -38,7 +38,7 @@ struct StandupOfflineTests {
 
     @Test func metadata() {
         let metadata = DailyStandupFeature(defaults: UserDefaults(suiteName: "standup-\(UUID().uuidString)")!).metadata
-        #expect(metadata.version == "1.10.0" && metadata.minimumDashKit == "2.8.0")
+        #expect(metadata.version == "1.10.1" && metadata.minimumDashKit == "2.8.0")
     }
 
     @Test func onlyToolsDashiiMayRun() async throws {
