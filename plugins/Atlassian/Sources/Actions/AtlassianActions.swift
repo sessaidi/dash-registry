@@ -125,10 +125,11 @@ extension AtlassianIntegration {
                 summary: "Add an emoji reaction (Atlassian's emoji id, the code point in hex, e.g. 1f44d) to a comment.",
                 properties: ["key": key, "comment_id": JSONSchema.string("Comment id."), "emoji": JSONSchema.string("Emoji id, e.g. 1f44d.")],
                 required: ["comment_id", "emoji"], idempotent: true, target: target,
-                describe: { "React to a comment on \($0.string("key"))" },
+                describe: { "React to \(Self.comment($0))" },
                 undo: { input, _, _ in ActionUndo(action: "atlassian.issue.comment.unreact", input: input) }
             ) { [weak self] input in
                 guard let self else { throw ToolError("Atlassian isn't ready.") }
+                try await checkComment(input)
                 _ = try await jira("POST", "rest/reactions/1.0/reactions", ["commentId": .string(input.string("comment_id")), "emojiId": .string(input.string("emoji"))])
                 return [:]
             },
@@ -137,10 +138,11 @@ extension AtlassianIntegration {
                 summary: "Remove the user's emoji reaction from a comment.",
                 properties: ["key": key, "comment_id": JSONSchema.string("Comment id."), "emoji": JSONSchema.string("Emoji id, e.g. 1f44d.")],
                 required: ["comment_id", "emoji"], idempotent: true, target: target,
-                describe: { "Remove a reaction on \($0.string("key"))" },
+                describe: { "Remove a reaction on \(Self.comment($0))" },
                 undo: { input, _, _ in ActionUndo(action: "atlassian.issue.comment.react", input: input) }
             ) { [weak self] input in
                 guard let self else { throw ToolError("Atlassian isn't ready.") }
+                try await checkComment(input)
                 _ = try await jira("DELETE", "rest/reactions/1.0/reactions/\(input.string("comment_id"))/\(input.string("emoji"))")
                 return [:]
             },
@@ -370,16 +372,16 @@ extension AtlassianIntegration {
         if let document = fields["document"], document != .null, fields["text"]?.string?.isEmpty == false {
             throw ToolError("Give the comment as text or as a document, not both: only one can be posted.")
         }
-        if let account = fields["account_id"]?.string, !account.isEmpty { check("name", person(account)) }
-        if let id = fields["sprint"]?.int { check("sprint_name", sprint(id)) }
-
+        // Each name has its own mark, and only Dash gives it.
         func check(_ name: String, _ known: String?) {
-            fields["name_checked"] = nil
+            fields[name + "_checked"] = nil
             if let known, !known.isEmpty {
                 fields[name] = .string(known)
-                fields["name_checked"] = true
+                fields[name + "_checked"] = true
             }
         }
+        check("name", fields["account_id"]?.string.flatMap { $0.isEmpty ? nil : person($0) })
+        check("sprint_name", fields["sprint"]?.int.flatMap(sprint))
         return .object(fields)
     }
 
@@ -387,7 +389,7 @@ extension AtlassianIntegration {
     /// with the name the caller gave marked as such.
     nonisolated static func label(_ input: JSONValue, name: String, id: String) -> String {
         guard let given = input[name]?.string, !given.isEmpty else { return id }
-        return input["name_checked"]?.bool == true ? given : "\(id) (called “\(preview(given))” in the request)"
+        return input[name + "_checked"]?.bool == true ? given : "\(id) (called “\(preview(given))” in the request)"
     }
 
     /// A sprint's name in the tables Dash filled.
@@ -400,6 +402,22 @@ extension AtlassianIntegration {
     private func personName(_ account: String) -> String? {
         let rows = try? database?.context.fetch(FetchDescriptor<AtlassianComment>(predicate: #Predicate { $0.authorID == account }))
         return rows?.first?.author
+    }
+
+    /// The comment a reaction goes to. Jira's reactions only take the comment's id: the issue on the
+    /// card is the caller's word until `checkComment`.
+    nonisolated static func comment(_ input: JSONValue) -> String {
+        input.string("key").isEmpty ? "comment \(input.string("comment_id"))" : "a comment on \(input.string("key"))"
+    }
+
+    /// Throws unless the comment is on the issue the card named.
+    private func checkComment(_ input: JSONValue) async throws {
+        guard !input.string("key").isEmpty else { return }
+        do {
+            try await jira("GET", "rest/api/3/issue/\(input.string("key"))/comment/\(input.string("comment_id"))")
+        } catch let error as HTTPError where error.status == 404 {
+            throw ToolError("Comment \(input.string("comment_id")) isn't on \(input.string("key")).")
+        }
     }
 
     /// The start of the comment that will be posted.

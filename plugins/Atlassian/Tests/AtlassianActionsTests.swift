@@ -137,7 +137,22 @@ struct AtlassianActionsTests {
         let document = AtlassianFormats.document("From the document")
         #expect(try await card("atlassian.issue.comment.edit", ["key": "KAN-9", "id": "1", "document": document]) == "Edit a comment on KAN-9: “From the document”")
         let known = try AtlassianIntegration.settled(["key": "KAN-9", "account_id": "acc-1", "name": "Sam"], sprint: { _ in nil }, person: { _ in "Alex" })
+        // One name Dash knows doesn't vouch for the other.
+        let mixed = try AtlassianIntegration.settled(["key": "KAN-9", "account_id": "acc-1", "name": "Sam", "sprint": 12], sprint: { _ in "Sprint 12" }, person: { _ in nil })
+        #expect(AtlassianIntegration.label(mixed, name: "name", id: "account acc-1").hasPrefix("account acc-1"))
         #expect(known["name"] == "Alex" && AtlassianIntegration.label(known, name: "name", id: "x") == "Alex")
+    }
+
+    @Test func aReactionStaysOnTheIssueItsCardNamed() async throws {
+        let (sandbox, _, queue) = make { request in
+            StubURLProtocol.Response(status: request.url?.path() == "/rest/api/3/issue/KAN-9/comment/7" || request.httpMethod == "POST" ? 200 : 404)
+        }
+        defer { sandbox.cleanUp() }
+        func react(_ comment: String) async throws -> ActionRecord {
+            try await queue.submit(ActionRequest(action: "atlassian.issue.comment.react", input: ["key": "KAN-9", "comment_id": .string(comment), "emoji": "1f44d"], requester: .user))
+        }
+        #expect(try await react("8").status == .failed && !sent().contains { $0.method == "POST" })
+        #expect(try await react("7").status == .done && sent().contains { $0.method == "POST" })
     }
 
     @Test func inputsAreCheckedAndShaped() async throws {
