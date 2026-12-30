@@ -8,8 +8,8 @@ GitLab through this integration's connection.
 | | |
 |---|---|
 | Plugin id | `gitlab` |
-| Version | 1.9.0 |
-| Minimum DashKit | 2.8.0 |
+| Version | 1.9.1 |
+| Minimum DashKit | 2.9.0 |
 | Layer | integration (provides `gitlab`) |
 | Requires | nothing |
 
@@ -52,7 +52,7 @@ kept for a day.
 | `gitlab.tags` | `gitlab_tags` | A project's tags (commit, date, subject, on the default branch), newest first | 10 min |
 | `gitlab.range` | `gitlab_range` | The commits between two commits or tags (merges left out) | never stale |
 
-`gitlab.api` paths must start with `/` and can't hold a scheme, a host, a `.` or `..` segment or
+`gitlab.api` paths can't read CI variables or tokens. They must start with `/` and can't hold a scheme, a host, a `.` or `..` segment or
 whitespace. Tags and ranges go to the release mirror Releases reads (`git.tag`, `git.range`,
 `git.repo` under `gitlab:<project>`); Releases keeps its own repositories' tags fetched through
 `gitlab.tags`. `gitlab_sync_tags` and `gitlab_sync_compare` do the same for
@@ -100,6 +100,6 @@ TEST=1 scripts/build-plugins.sh GitLab   # generate the project, run GitLabPlugi
 scripts/build-plugins.sh GitLab          # build and zip without the tests
 ```
 
-The script writes `dist/gitlab-1.9.0.dashplugin.zip` and regenerates `registry.json`. To try a
+The script writes `dist/gitlab-1.9.1.dashplugin.zip` and regenerates `registry.json`. To try a
 build in a running Dash, copy `build/GitLab/Build/Products/Release/GitLabPlugin.dashplugin`
 into `~/Library/Application Support/Dash/Plugins`.

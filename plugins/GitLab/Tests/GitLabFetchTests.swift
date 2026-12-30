@@ -87,7 +87,8 @@ extension GitLabIntegrationTests {
             #expect(stored.count == 1 && !stored[0].value.jsonString().contains("glpat-abcdefghijklmnopqrst"))
         }
 
-        @Test(arguments: ["projects", "//evil.example.com/x", "https://evil.example.com/x", "/projects/../user", "/projects/./x", "/a b"])
+        @Test(arguments: ["projects", "//evil.example.com/x", "https://evil.example.com/x", "/projects/../user", "/projects/./x", "/a b", "/projects/7/variables",
+                          "/groups/7/%76ariables/DEPLOY", "/projects/acme%2Fapi/triggers", "/projects/%2e%2e/user"])
         func apiPathsAreChecked(_ path: String) async throws {
             let (_, dash) = try await hosted([:])
             await #expect(throws: ToolError.self) { try await dash.fetch("gitlab.api", ["path": .string(path)]) }

@@ -101,14 +101,17 @@ extension GitLabIntegration {
     }
 
     /// A path for `gitlab.api`: relative to /api/v4, starting with one "/", with no scheme, host,
-    /// "." or ".." segment or whitespace.
+    /// "." or ".." segment or whitespace, and not one that returns CI variables or tokens.
     nonisolated static func validatedPath(_ raw: String) throws -> String {
         let path = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard path.hasPrefix("/") else { throw ToolError("path must start with /") }
         let route = path.split(separator: "?", maxSplits: 1).first ?? ""
         guard !route.hasPrefix("//"), !route.contains("://") else { throw ToolError("path must be relative to /api/v4, not a full URL") }
         guard !path.contains(where: \.isWhitespace) else { throw ToolError("path must not contain spaces; percent-encode them") }
-        guard !route.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }) else { throw ToolError("path must not contain . or .. segments") }
+        let parts = try RequestTarget(path).segments.map { $0.lowercased() }
+        guard !parts.contains(where: { ["variables", "triggers", "access_tokens", "deploy_tokens", "personal_access_tokens"].contains($0) }) else {
+            throw ToolError("CI variables and tokens are secret: Dash never reads or stores them.")
+        }
         return path
     }
 

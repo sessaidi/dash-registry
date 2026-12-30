@@ -146,7 +146,9 @@ extension GitLabIntegration {
 
     /// The start of a text, for approval cards.
     nonisolated static func preview(_ text: String) -> String {
-        let line = text.split(separator: "\n").first.map(String.init) ?? ""
-        return line.count > 80 ? String(line.prefix(79)) + "…" : line
+        let lines = text.split(whereSeparator: \.isNewline)
+        let line = lines.first.map(String.init) ?? ""
+        // "…" also says there's more below: the card shows it all under Input.
+        return line.count > 80 ? String(line.prefix(79)) + "…" : lines.count > 1 ? line + " …" : line
     }
 }
