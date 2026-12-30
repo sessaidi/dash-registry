@@ -13,7 +13,7 @@ import SwiftUI
 final class AWSIntegration: Integration {
     static let profileKey = "aws.profile"
     static let regionKey = "aws.region"
-    static let maxToolCharacters = 100_000
+    nonisolated static let maxToolCharacters = 100_000
 
     let id = "aws"
     let name = "AWS"

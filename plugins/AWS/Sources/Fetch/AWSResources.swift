@@ -72,7 +72,7 @@ extension AWSIntegration {
     /// The `aws.api` request, checked: https on `*.amazonaws.com` and a read-only action.
     nonisolated static func apiRequest(_ input: JSONValue) throws -> URLRequest {
         let text = input["url"]?.string ?? ""
-        guard let url = URL(string: text), url.scheme == "https", let host = url.host(), host.hasSuffix(".amazonaws.com") else {
+        guard let url = URL(string: text), url.scheme == "https", let host = url.host(), host.hasSuffix(".amazonaws.com"), !host.contains("%") else {
             throw ToolError("Only https://*.amazonaws.com URLs can be signed.")
         }
         let method = (input["method"]?.string ?? "POST").uppercased()
@@ -97,10 +97,14 @@ extension AWSIntegration {
         let data = request.httpMethod == "GET"
             ? Data(try await client.text(url, headers: request.allHTTPHeaderFields ?? [:]).utf8)
             : try await client.query(url, data: request.httpBody ?? Data(), headers: request.allHTTPHeaderFields ?? [:])
-        // Cleaned before it's cut: in cut JSON, a value can't be told secret by its name.
+        return await Task.detached(priority: .utility) { Self.kept(data) }.value
+    }
+
+    /// Cleaned before it's cut: in cut JSON, a value can't be told secret by its name.
+    private nonisolated static func kept(_ data: Data) -> JSONValue {
         let json = (try? JSONValue.parse(data)).map { Sanitizer.clean($0) }
         let text = json?.jsonString() ?? String(decoding: data, as: UTF8.self)
-        return text.count > Self.maxToolCharacters ? .string(String(text.prefix(Self.maxToolCharacters)) + "\n[truncated]") : json ?? .string(text)
+        return text.count > maxToolCharacters ? .string(String(text.prefix(maxToolCharacters)) + "\n[truncated]") : json ?? .string(text)
     }
 
     /// A JSON-protocol call (`X-Amz-Target`) to a service in the integration's region.

@@ -111,7 +111,7 @@ actor AWSCredentialsProvider {
         components.queryItems = [URLQueryItem(name: "account_id", value: account), URLQueryItem(name: "role_name", value: role)]
         var request = URLRequest(url: components.url!)
         request.setValue(accessToken, forHTTPHeaderField: "x-amz-sso_bearer_token")
-        let (body, response) = try await session.data(for: request)
+        let (body, response) = try await HTTP.data(for: request, session: session)
         guard (response as? HTTPURLResponse)?.statusCode == 200, let credentials = try? JSONValue.parse(body)["roleCredentials"],
               let id = credentials["accessKeyId"]?.string, let secret = credentials["secretAccessKey"]?.string else {
             throw ToolError("AWS SSO refused the role credentials for \(profile.name) (\((response as? HTTPURLResponse)?.statusCode ?? 0)). Run `aws sso login` again.")

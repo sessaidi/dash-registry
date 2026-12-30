@@ -246,6 +246,7 @@ extension AWSPluginTests {
             await #expect(throws: ToolError.self) {
                 try await dash.fetch("aws.api", ["url": "https://logs.us-west-2.amazonaws.com/", "body": "{}", "target": "Logs_20140328.DeleteLogGroup"])
             }
+            await #expect(throws: ToolError.self) { try await dash.fetch("aws.api", ["url": "https://x.ex%65cute-api.eu-west-1.amazonaws.com/prod/run", "method": "GET"]) }
             #expect(StubURLProtocol.requests.count == before)
             #expect(aws.tools.allSatisfy { !$0.requiresApproval })
             #expect(throws: Never.self) {
