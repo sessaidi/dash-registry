@@ -213,10 +213,17 @@ extension GCPIntegration {
     /// The URL for `gcp.api`: https on `*.googleapis.com`, no `..`, never a secret's value.
     nonisolated static func apiURL(_ input: JSONValue) throws -> URL {
         let text = input["url"]?.string ?? ""
-        guard let url = URL(string: text), url.scheme == "https", let host = url.host(), host.hasSuffix(".googleapis.com"), !text.contains("..") else {
+        guard let url = URL(string: text), url.scheme == "https", let host = url.host(), host.hasSuffix(".googleapis.com") else {
             throw ToolError("Only https://*.googleapis.com URLs are allowed.")
         }
-        if host.hasPrefix("secretmanager."), url.path().contains(":access") {
+        // Read as Google reads it, escapes undone. The host may be a regional one
+        // (secretmanager.europe-west1.rep.googleapis.com), and the path says it anyway.
+        guard let target = try? RequestTarget(url.path(percentEncoded: true).isEmpty ? "/" : url.path(percentEncoded: true)) else {
+            throw ToolError("Only https://*.googleapis.com URLs are allowed.")
+        }
+        let parts = target.segments.map { $0.lowercased() }
+        if parts.last == "keystring" { throw ToolError("API keys are secret: Dash never reads or stores them.") }
+        if parts.last?.hasSuffix(":access") == true, parts.contains("secrets") || host.lowercased().contains("secretmanager") {
             throw ToolError("Secret values can't be read; gcp_secrets lists names and metadata.")
         }
         return url

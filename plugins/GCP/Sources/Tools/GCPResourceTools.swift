@@ -39,6 +39,8 @@ extension GCPIntegration {
     }
 
     static func limited(_ value: JSONValue) -> JSONValue {
+        // Cleaned before it's cut: in cut JSON, a value can't be told secret by its name.
+        let value = Sanitizer.clean(value)
         let text = value.jsonString()
         return text.count > responseLimit ? .string(String(text.prefix(responseLimit)) + "\n[truncated]") : value
     }

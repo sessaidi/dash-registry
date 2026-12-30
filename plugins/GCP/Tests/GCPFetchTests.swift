@@ -187,6 +187,16 @@ extension GCPPluginTests {
         await #expect(throws: ToolError("Secret values can't be read; gcp_secrets lists names and metadata.")) {
             _ = try await dash.fetch("gcp.api", ["url": "https://secretmanager.googleapis.com/v1/projects/acme-dev/secrets/db-password/versions/latest:access"])
         }
+        for url in ["https://secretmanager.googleapis.com/v1/projects/acme-dev/secrets/db/versions/latest%3Aaccess",
+                    "https://secretmanager.googleapis.com/v1/projects/acme-dev/secrets/db/versions/latest%253Aaccess",
+                    "https://secretmanager.europe-west1.rep.googleapis.com/v1/projects/acme-dev/secrets/db/versions/1:access",
+                    "https://www.googleapis.com/v1/projects/acme-dev/secrets/db/versions/1:access",
+                    "https://apikeys.googleapis.com/v2/projects/acme-dev/locations/global/keys/1/keyString"] {
+            #expect(throws: ToolError.self, "\(url)") { try GCPIntegration.apiURL(["url": .string(url)]) }
+        }
+        #expect(throws: Never.self) {
+            _ = try GCPIntegration.apiURL(["url": "https://secretmanager.googleapis.com/v1/projects/acme-dev/secrets?pageSize=5"])
+        }
         #expect(!googleRequests.contains { $0.request.url?.path().contains(":access") == true })
     }
 
