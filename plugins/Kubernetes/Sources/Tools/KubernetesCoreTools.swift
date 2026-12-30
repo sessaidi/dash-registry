@@ -8,7 +8,7 @@ import Ingestor
 extension KubernetesIntegration {
     var tools: [DashiiTool] { [contextsTool] + readers + writeTools }
 
-    static let maxCharacters = 100_000
+    nonisolated static let maxCharacters = 100_000
 
     /// Rejects anything that isn't a plain read of something that isn't secret: full URLs, `..`,
     /// watches, follows, streaming subresources and Secrets. Judged on the decoded path, as the
@@ -27,8 +27,11 @@ extension KubernetesIntegration {
         for item in target.query where ["watch", "follow"].contains(item.name.lowercased()) && !["false", "0"].contains(item.value?.lowercased() ?? "") {
             throw ToolError("\(item.name) requests stream forever; ask for a plain list instead.")
         }
-        // A namespace may be called "secrets"; anything else by that name is the resource.
-        if parts.indices.contains(where: { parts[$0] == "secrets" && ($0 == 0 || parts[$0 - 1] != "namespaces") }) {
+        // The resource comes after the version, or after the namespace; a namespace or an object may
+        // be called "secrets" too.
+        let resources = Array(parts.dropFirst(parts.first == "apis" ? 3 : 2))
+        let resource = resources.first == "namespaces" && resources.count > 2 ? resources[2] : resources.first
+        if resource == "secrets" || !["api", "apis"].contains(parts.first) && parts.contains("secrets") {
             throw ToolError("Dash never reads Secret values. k8s.list and k8s.describe with kind secret give their names and keys.")
         }
     }
@@ -36,18 +39,20 @@ extension KubernetesIntegration {
     /// An answer as Dash may keep it: a Secret's values, and the copy of the whole object kubectl
     /// leaves in an annotation (a Secret's values or a pod's variables again), are gone; so are
     /// values whose name says they're secret.
-    static func withoutSecrets(_ value: JSONValue) -> JSONValue { Sanitizer.clean(stripped(value)) }
+    nonisolated static func withoutSecrets(_ value: JSONValue) -> JSONValue { Sanitizer.clean(stripped(value)) }
 
-    private static func stripped(_ value: JSONValue) -> JSONValue {
+    /// `secret`: it's a Secret whatever it says (the items of a list don't name their kind).
+    private nonisolated static func stripped(_ value: JSONValue, secret: Bool = false) -> JSONValue {
         switch value {
-        case .array(let items): return .array(items.map(stripped))
+        case .array(let items): return .array(items.map { stripped($0, secret: secret) })
         case .object(var fields):
-            let secret = fields["kind"]?.string == "Secret"
+            let secret = secret || fields["kind"]?.string == "Secret"
+            let listsSecrets = fields["kind"]?.string == "SecretList"
             for (name, field) in fields {
                 if secret, name == "data" || name == "stringData" {
                     fields[name] = .object((field.object ?? [:]).mapValues { _ in "<redacted>" })
                 } else {
-                    fields[name] = stripped(field)
+                    fields[name] = stripped(field, secret: listsSecrets && name == "items")
                 }
             }
             fields["kubectl.kubernetes.io/last-applied-configuration"] = nil
@@ -74,7 +79,12 @@ extension KubernetesIntegration {
     /// The same through a client (retries, rate-limit pause).
     static func get(_ path: String, client: IngestClient) async throws -> JSONValue {
         let data = try await client.data(path)
-        // Cleaned before it's cut: cut JSON is only text, where a value can't be told by its name.
+        // Off the main actor: a cluster's whole pod list takes a while to read and clean.
+        return await Task.detached(priority: .utility) { kept(data) }.value
+    }
+
+    /// Cleaned before it's cut: cut JSON is only text, where a value can't be told by its name.
+    private nonisolated static func kept(_ data: Data) -> JSONValue {
         let json = (try? JSONValue.parse(data)).map(withoutSecrets)
         let text = json?.jsonString() ?? String(decoding: data, as: UTF8.self)
         if text.count > maxCharacters { return .string(String(text.prefix(maxCharacters)) + "\n[truncated]") }

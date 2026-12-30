@@ -101,6 +101,22 @@ struct ClusterSafetyTests {
         await #expect(throws: ToolError.self) { try await dash.fetch("k8s.api", ["path": "/api/v1/namespaces/team-a/secrets/db"]) }
     }
 
+    @Test func aListOfSecretsLosesItsValues() {
+        let list: JSONValue = ["kind": "SecretList", "items": [["metadata": ["name": "db"], "data": ["url": "cG9zdGdyZXM", "tls.key": "a2V5"]]]]
+        #expect(KubernetesIntegration.withoutSecrets(list)["items"]?[0]?["data"] == ["url": "<redacted>", "tls.key": "<redacted>"])
+    }
+
+    @Test func undoOfAChangeFromBeforeSaysItCannot() async throws {
+        let store = MemoryActionStore()
+        var old = ActionRecord(action: "kubernetes.deployment.scale", input: ["name": "web", "replicas": 5], target: "team-a/web", summary: "Scale", requester: .user,
+                               cause: nil, effect: .remoteWrite, risk: .medium, status: .done, maxAttempts: 3)
+        old.undo = ActionUndo(action: "kubernetes.deployment.scale", input: ["name": "web", "replicas": 3])
+        store.save(old)
+        let queue = ActionQueue(store: store, executors: { [k8s] in k8s.executors })
+        await #expect(throws: ToolError.self) { try await queue.undo(old.id) }
+        #expect(writes(staging).isEmpty)
+    }
+
     @Test func aCutAnswerIsCleanedFirst() async throws {
         let filler = String(repeating: "a", count: 120_000)
         StubProtocol.serve(staging) { _ in (200, Data(#"{"a":[{"name":"DB_PASSWORD","value":"hunter2"}],"b":"\#(filler)"}"#.utf8)) }

@@ -210,7 +210,7 @@ struct IntegrationTests {
         "/api/v1/pods?watch", "/api/v1/namespaces/a/pods/b/log?follow=1",
         "/api/v1/namespaces/a/pods/web%2Fproxy", "/api/v1/namespaces/a/pods/web%252Fexec", "/api/v1/watch/pods", "/apis/apps/v1/watch/deployments",
         "/api/v1/pods?w%61tch=true", "/api/v1/secrets", "/api/v1/namespaces/a/secrets/db", "/api/v1/namespaces/a/%73ecrets/db",
-        "/api/v1/namespaces/secrets/secrets",
+        "/api/v1/namespaces/secrets/secrets", "/api/v1/namespaces//secrets", "/api/v1/namespaces/namespaces/secrets",
     ])
     func getRefusesNonReads(path: String) {
         #expect(throws: ToolError.self) { try KubernetesIntegration.checkReadOnly(path) }
@@ -221,6 +221,8 @@ struct IntegrationTests {
         try KubernetesIntegration.checkReadOnly("/apis/apps/v1/deployments")
         try KubernetesIntegration.checkReadOnly("/api/v1/namespaces/default/pods/web/log?tailLines=100")
         try KubernetesIntegration.checkReadOnly("/api/v1/namespaces/secrets/pods")
+        try KubernetesIntegration.checkReadOnly("/api/v1/namespaces/secrets")
+        try KubernetesIntegration.checkReadOnly("/apis/apps/v1/namespaces/a/deployments/secrets")
         try KubernetesIntegration.checkReadOnly("/apis/bitnami.com/v1alpha1/sealedsecrets")
     }
 
