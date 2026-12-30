@@ -213,7 +213,7 @@ extension GCPIntegration {
     /// The URL for `gcp.api`: https on `*.googleapis.com`, no `..`, never a secret's value.
     nonisolated static func apiURL(_ input: JSONValue) throws -> URL {
         let text = input["url"]?.string ?? ""
-        guard let url = URL(string: text), url.scheme == "https", let host = url.host(), host.hasSuffix(".googleapis.com") else {
+        guard let url = URL(string: text), url.scheme == "https", let host = url.host(), host.hasSuffix(".googleapis.com"), !host.contains("%") else {
             throw ToolError("Only https://*.googleapis.com URLs are allowed.")
         }
         // Read as Google reads it, escapes undone. The host may be a regional one

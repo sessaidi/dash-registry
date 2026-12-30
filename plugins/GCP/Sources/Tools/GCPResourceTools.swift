@@ -39,10 +39,9 @@ extension GCPIntegration {
     }
 
     static func limited(_ value: JSONValue) -> JSONValue {
+        guard value.jsonString().count > responseLimit else { return value }
         // Cleaned before it's cut: in cut JSON, a value can't be told secret by its name.
-        let value = Sanitizer.clean(value)
-        let text = value.jsonString()
-        return text.count > responseLimit ? .string(String(text.prefix(responseLimit)) + "\n[truncated]") : value
+        return .string(String(Sanitizer.clean(value).jsonString().prefix(responseLimit)) + "\n[truncated]")
     }
 
     /// Subscriptions with their topic and delivery settings, and with `backlog` the messages waiting.

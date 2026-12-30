@@ -131,7 +131,7 @@ actor GoogleCredentials {
     }
 
     private static func exchange(_ request: URLRequest, isUser: Bool, session: URLSession) async throws -> (String, Date) {
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await HTTP.data(for: request, session: session)
         let json = try? JSONValue.parse(data)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         // The refresh token itself is refused; a service account's key isn't something to sign in with.
