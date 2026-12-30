@@ -14,8 +14,8 @@ It works with Docker Desktop, Colima, OrbStack and Rancher Desktop.
 | | |
 |---|---|
 | Plugin id | `docker` |
-| Version | 1.12.0 |
-| Minimum DashKit | 2.8.0 |
+| Version | 1.12.1 |
+| Minimum DashKit | 2.9.0 |
 | Layer | integration `docker` + feature `docker-containers` (requires `docker`) |
 | Requires | nothing outside the bundle |
 
@@ -90,7 +90,7 @@ Container ids and image references are checked before anything is stored or sent
 These change the engine, so only you run them: Dash asks first, and Dashii and agents never get
 them (`writesRemotely`). The DashQL verbs `container start`, `container stop` and
 `container restart` map to `docker_container_action`. Each runs as one of Docker's actions in
-Dash's actions queue (DashKit 2.5), so it's listed in Settings › Automation › Actions, with Undo
+Dash's actions queue (DashKit 2.5), on the engine in use when it was asked for, so it's listed in Settings › Automation › Actions, with Undo
 for start and stop, pause and unpause: `docker.container.start`, `.stop`, `.restart`, `.pause`,
 `.unpause`, `.kill`, `.remove`, `.exec`, `docker.image.pull` and `docker.system.prune`. Dashii,
 agents and Flows can only propose them; a proposal waits for your approval there.
@@ -140,6 +140,6 @@ TEST=1 scripts/build-plugins.sh Docker   # generate the project, run DockerPlugi
 scripts/build-plugins.sh Docker          # build and zip without the tests
 ```
 
-The script writes `dist/docker-1.12.0.dashplugin.zip` and regenerates `registry.json`. To try a
+The script writes `dist/docker-1.12.1.dashplugin.zip` and regenerates `registry.json`. To try a
 build in a running Dash, copy `build/Docker/Build/Products/Release/DockerPlugin.dashplugin`
 into `~/Library/Application Support/Dash/Plugins`.

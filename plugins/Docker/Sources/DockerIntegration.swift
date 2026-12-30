@@ -14,9 +14,9 @@ final class DockerIntegration: Integration {
     let name = "Docker"
     let systemImage = "shippingbox"
     let metadata = ExtensionMetadata(
-        version: "1.12.0", author: .dash,
+        version: "1.12.1", author: .dash,
         summary: "Fetches local Docker containers, logs, stats, images and events through the Engine API socket into Dash.",
-        category: .cloud, tags: ["docker", "containers", "local"], minimumDashKit: "2.8.0")
+        category: .cloud, tags: ["docker", "containers", "local"], minimumDashKit: "2.9.0")
 
     static let baseURL = URL(string: "http://docker")!
 
@@ -31,6 +31,8 @@ final class DockerIntegration: Integration {
     @ObservationIgnored var now: @MainActor () -> Date = { .now }
     /// Answers the engine's requests instead of the socket (tests).
     @ObservationIgnored var transport: (@Sendable (URLRequest) async throws -> (Data, HTTPURLResponse))?
+    /// Sends a request to the engine behind a socket (tests replace it).
+    @ObservationIgnored var send: @Sendable (URLRequest, String) async throws -> (Data, HTTPURLResponse) = { try await UnixHTTP.send($0, socketPath: $1) }
     /// What's kept fetched while Dash runs (Settings › Docker).
     let schedule: IngestSchedule
     /// The tables, once started.
@@ -68,10 +70,13 @@ final class DockerIntegration: Integration {
 
     var connection: IntegrationConnection? {
         if let transport { return IntegrationConnection(baseURL: Self.baseURL, headers: ["Accept": "application/json"], transport: transport) }
-        guard let path = socketPath else { return nil }
-        return IntegrationConnection(baseURL: Self.baseURL, headers: ["Accept": "application/json"], transport: { request in
-            try await UnixHTTP.send(request, socketPath: path)
-        })
+        return socketPath.map(connection(socket:))
+    }
+
+    /// The engine behind one socket, whichever is in use.
+    func connection(socket path: String) -> IntegrationConnection {
+        let send = send
+        return IntegrationConnection(baseURL: Self.baseURL, headers: ["Accept": "application/json"], transport: { try await send($0, path) })
     }
 
     var exports: JSONValue {

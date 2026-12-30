@@ -149,18 +149,19 @@ extension DockerIntegration {
 
     // MARK: Engine calls
 
-    /// A GET goes through `ingestClient` (retries); anything else is one of Docker's actions, sent once.
-    func raw(_ path: String, method: String = "GET", body: JSONValue? = nil, timeout: TimeInterval? = nil) async throws -> Data {
-        if method == "GET", body == nil { return try await ingestClient.data(path, timeout: timeout) }
-        let connection = try requireConnection()
+    /// A GET goes through `ingestClient` (retries); anything else is one of Docker's actions, sent
+    /// once, on the engine the action is for (`engine`).
+    func raw(_ path: String, method: String = "GET", body: JSONValue? = nil, timeout: TimeInterval? = nil, on engine: IntegrationConnection? = nil) async throws -> Data {
+        if method == "GET", body == nil, engine == nil { return try await ingestClient.data(path, timeout: timeout) }
+        let connection = try engine ?? requireConnection()
         guard let url = connection.url(path) else { throw ToolError("Bad path \(path)") }
         var request = try HTTP.request(url, method: method, body: body)
         if let timeout { request.timeoutInterval = timeout }
         return try await connection.send(request, service: "Docker").0
     }
 
-    func json(_ path: String, method: String = "GET", body: JSONValue? = nil, timeout: TimeInterval? = nil) async throws -> JSONValue {
-        let data = try await raw(path, method: method, body: body, timeout: timeout)
+    func json(_ path: String, method: String = "GET", body: JSONValue? = nil, timeout: TimeInterval? = nil, on engine: IntegrationConnection? = nil) async throws -> JSONValue {
+        let data = try await raw(path, method: method, body: body, timeout: timeout, on: engine)
         return data.isEmpty ? .null : try JSONValue.parse(data)
     }
 

@@ -143,6 +143,34 @@ struct DockerFetchTests {
         #expect(approved.result?["space_reclaimed"] == "2.0KiB" && engine.requests.last?.httpMethod == "POST")
     }
 
+    @Test func aChangeStaysOnTheEngineItWasAskedFor() async throws {
+        final class Log: @unchecked Sendable {
+            let lock = NSLock()
+            var sockets: [String] = []
+        }
+        let log = Log()
+        let docker = DockerIntegration()
+        docker.send = { request, socket in
+            if request.httpMethod != "GET" { log.lock.withLock { log.sockets.append(socket) } }
+            return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let saved = docker.socketPreference
+        defer { docker.socketPreference = saved }
+        docker.socketPreference = "/dash-tests/first.sock"
+        let dash = try TestHost([docker])
+        dash.start([docker])
+        docker.schedule.stop()
+        let proposed = try await dash.propose("docker.container.stop", ["id": "web"], by: .dashii)
+        #expect(proposed.summary == "Stop container web on /dash-tests/first.sock")
+        docker.socketPreference = "/dash-tests/second.sock"
+        _ = await dash.actionQueue.approve(proposed.id)
+        #expect(log.lock.withLock { log.sockets } == ["/dash-tests/first.sock"])
+        await #expect(throws: ToolError.self) { try await dash.propose("docker.container.stop", ["id": "web", "socket": "/dash-tests/other.sock"], by: .dashii) }
+        // One queued before the engine was written down.
+        let stop = try #require(docker.executors.first { $0.id == "docker.container.stop" })
+        await #expect(throws: ToolError.self) { _ = try await stop.run(["id": "web"]) }
+    }
+
     @Test func theScheduleKeepsContainersFetched() async throws {
         let engine = StubEngine(Self.routes)
         let docker = DockerIntegration(defaults: UserDefaults(suiteName: "docker-tests-\(UUID().uuidString)")!)
