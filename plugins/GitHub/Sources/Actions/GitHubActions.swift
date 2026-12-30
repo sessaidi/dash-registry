@@ -182,7 +182,9 @@ extension GitHubIntegration {
                 properties: ["thread_id": JSONSchema.string("The thread's GraphQL id."), "resolved": JSONSchema.boolean("Default true."),
                              "repo": repo, "number": number],
                 required: ["thread_id"], idempotent: true, target: pull,
-                describe: { input in (input["resolved"]?.bool ?? true ? "Resolve a thread on " : "Reopen a thread on ") + pull(input) },
+                describe: { input in
+                    (input["resolved"]?.bool ?? true ? "Resolve " : "Reopen ") + (input["repo"] == nil ? "thread \(input.string("thread_id"))" : "a thread on \(pull(input))")
+                },
                 undo: { input, _, _ in
                     ActionUndo(action: "github.thread.resolve", input: input.merging(["resolved": .bool(!(input["resolved"]?.bool ?? true))]))
                 }
@@ -190,6 +192,15 @@ extension GitHubIntegration {
                 guard let self else { throw ToolError("GitHub isn't ready.") }
                 let thread = input.string("thread_id"), resolved = input["resolved"]?.bool ?? true
                 guard !thread.isEmpty else { throw ToolError("Give thread_id.") }
+                // GitHub only takes the thread's id: check it's on the pull request the card named.
+                if input["repo"] != nil {
+                    let (slug, number) = try Self.pullInput(input)
+                    let found = try await mutate("query($id: ID!) { node(id: $id) { ... on PullRequestReviewThread { repository { nameWithOwner } pullRequest { number } } } }",
+                                                 ["id": .string(thread)])["node"]
+                    guard found?["repository"]?["nameWithOwner"]?.string?.lowercased() == slug.lowercased(), found?["pullRequest"]?["number"]?.int == number else {
+                        throw ToolError("That thread isn't on \(slug)#\(number).")
+                    }
+                }
                 let field = resolved ? "resolveReviewThread" : "unresolveReviewThread"
                 let data = try await mutate("mutation($id: ID!) { \(field)(input: {threadId: $id}) { thread { isResolved } } }", ["id": .string(thread)])
                 return ["thread_id": .string(thread), "resolved": data[field]?["thread"]?["isResolved"] ?? .bool(resolved)]
@@ -207,7 +218,7 @@ extension GitHubIntegration {
         return data.isEmpty ? .null : try JSONValue.parse(data)
     }
 
-    /// A GraphQL mutation; GitHub reports its errors in the answer.
+    /// A GraphQL mutation, or the check before one; GitHub reports its errors in the answer.
     func mutate(_ query: String, _ variables: JSONValue) async throws -> JSONValue {
         let connection = try toolAPI.connection
         guard let url = graphQLURL else { throw ToolError("Connect GitHub in Settings first.") }

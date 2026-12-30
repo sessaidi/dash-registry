@@ -68,7 +68,7 @@ extension GitHubIntegrationTests {
     }
 
     @Test func resolvingAThreadIsAMutationUndoneByTheReverse() async throws {
-        StubURLProtocol.reset(["/graphql": .json(#"{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}"#)])
+        StubURLProtocol.reset(["/graphql": .json(#"{"data":{"node":{"repository":{"nameWithOwner":"Acme/API"},"pullRequest":{"number":12}},"resolveReviewThread":{"thread":{"isResolved":true}}}}"#)])
         let github = make()
         let dash = try TestHost([github])
         let record = try await dash.perform("github.thread.resolve", ["thread_id": "PRRT_1", "repo": "acme/api", "number": 12])
@@ -76,6 +76,10 @@ extension GitHubIntegrationTests {
         let query = StubURLProtocol.requests.last.flatMap(body)?["query"]?.string ?? ""
         #expect(query.contains("resolveReviewThread") && StubURLProtocol.requests.last.flatMap(body)?["variables"] == ["id": "PRRT_1"])
         #expect(record.undo?.input["resolved"] == false)
+        // A thread of another pull request: nothing is changed.
+        let before = StubURLProtocol.requests.count
+        await #expect(throws: ToolError.self) { try await dash.perform("github.thread.resolve", ["thread_id": "PRRT_1", "repo": "acme/api", "number": 13]) }
+        #expect(StubURLProtocol.requests.count == before + 1)
     }
 
     @Test func reviewsAndPullRequestsCheckTheirInput() async throws {
