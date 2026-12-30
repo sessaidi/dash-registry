@@ -158,9 +158,8 @@ final class DatadogIntegration: Integration {
 
     /// Cuts output Claude doesn't need whole.
     static func limited(_ value: JSONValue) -> JSONValue {
+        guard value.jsonString().count > maxToolCharacters else { return value }
         // Cleaned before it's cut: in cut JSON, a value can't be told secret by its name.
-        let value = Sanitizer.clean(value)
-        let text = value.jsonString()
-        return text.count > maxToolCharacters ? .string(String(text.prefix(maxToolCharacters)) + "\n[truncated]") : value
+        return .string(String(Sanitizer.clean(value).jsonString().prefix(maxToolCharacters)) + "\n[truncated]")
     }
 }
