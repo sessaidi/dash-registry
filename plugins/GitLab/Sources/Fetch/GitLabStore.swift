@@ -108,11 +108,23 @@ extension GitLabIntegration {
         let route = path.split(separator: "?", maxSplits: 1).first ?? ""
         guard !route.hasPrefix("//"), !route.contains("://") else { throw ToolError("path must be relative to /api/v4, not a full URL") }
         guard !path.contains(where: \.isWhitespace) else { throw ToolError("path must not contain spaces; percent-encode them") }
-        let parts = try RequestTarget(path).segments.map { $0.lowercased() }
-        guard !parts.contains(where: { ["variables", "triggers", "access_tokens", "deploy_tokens", "personal_access_tokens"].contains($0) }) else {
-            throw ToolError("CI variables and tokens are secret: Dash never reads or stores them.")
-        }
+        _ = try RequestTarget(path)
+        guard !returnsSecrets(String(route)) else { throw ToolError("CI variables, tokens and state files are secret: Dash never reads or stores them.") }
         return path
+    }
+
+    /// CI variables, tokens, Terraform state and secure files, and a pipeline schedule (its answer
+    /// holds its variables). Not judged inside a repository: its files, branches and tags can have
+    /// any name.
+    nonisolated static func returnsSecrets(_ route: String) -> Bool {
+        let own = route.split(separator: "/").map { ($0.removingPercentEncoding ?? String($0)).lowercased() }
+        if own.count > 2, ["projects", "groups"].contains(own[0]), own[2] == "repository" { return false }
+        // "variables.json" is "variables" too, and a proxy may undo the escapes first.
+        let decoded = (try? RequestTarget(route).segments) ?? []
+        let parts = decoded.map { String($0.lowercased().prefix { $0 != "." && $0 != ";" }) }
+        let secret: Set<String> = ["variables", "triggers", "access_tokens", "deploy_tokens", "personal_access_tokens", "secure_files", "terraform"]
+        if parts.contains(where: secret.contains) { return true }
+        return parts.firstIndex(of: "pipeline_schedules").map { parts.count > $0 + 1 } ?? false
     }
 
     var ingestResources: [IngestResource] {

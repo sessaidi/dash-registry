@@ -88,12 +88,20 @@ extension GitLabIntegrationTests {
         }
 
         @Test(arguments: ["projects", "//evil.example.com/x", "https://evil.example.com/x", "/projects/../user", "/projects/./x", "/a b", "/projects/7/variables",
-                          "/groups/7/%76ariables/DEPLOY", "/projects/acme%2Fapi/triggers", "/projects/%2e%2e/user"])
+                          "/groups/7/%76ariables/DEPLOY", "/projects/acme%2Fapi/triggers", "/projects/%2e%2e/user",
+                          "/projects/7/variables.json", "/projects/7/pipelines/3/variables", "/projects/7/pipeline_schedules/3", "/projects/7%2Fvariables",
+                          "/projects/7/terraform/state/prod", "/projects/7/repository/../variables"])
         func apiPathsAreChecked(_ path: String) async throws {
             let (_, dash) = try await hosted([:])
             await #expect(throws: ToolError.self) { try await dash.fetch("gitlab.api", ["path": .string(path)]) }
             await #expect(throws: ToolError.self) { try await dash.runTool("gitlab_api_read", ["path": .string(path)]) }
             #expect(sent.isEmpty)
+        }
+
+        @Test(arguments: ["/projects/7/repository/files/infra%2Fvariables%2Fmain.tf/raw?ref=main", "/projects/7/repository/branches/fix%2F%23123",
+                          "/projects/7/pipeline_schedules", "/projects/acme%2Fapi/pipelines?per_page=5"])
+        func ordinaryPathsPass(_ path: String) throws {
+            #expect(try GitLabIntegration.validatedPath(path) == path)
         }
 
         @Test func projectsAreChecked() async throws {
