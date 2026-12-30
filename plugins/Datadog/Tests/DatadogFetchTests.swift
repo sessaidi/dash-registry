@@ -160,7 +160,8 @@ struct DatadogFetchTests {
         // The key check at start may still be under way: count the rest.
         let sent = { StubHTTP.requests(stub).filter { !["/api/v1/validate", "/api/v2/current_user"].contains($0.url?.path() ?? "") }.count }
         let before = sent()
-        for bad in ["https://evil.example/api/v1/x", "/v1/monitor", "/api/../oauth"] {
+        for bad in ["https://evil.example/api/v1/x", "/v1/monitor", "/api/../oauth", "/api/v1/api_key",
+                    "/api/v2/api_keys?page[size]=100", "/api/v2/current_user/application%5Fkeys", "/api/v2%2Fapi_keys"] {
             await #expect(throws: ToolError.self) { _ = try await dash.fetch("datadog.api", ["path": .string(bad)]) }
             await #expect(throws: ToolError.self) { _ = try await dash.runTool("datadog_api_read", ["path": .string(bad)]) }
         }

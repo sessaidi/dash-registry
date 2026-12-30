@@ -14,9 +14,9 @@ final class DatadogIntegration: Integration {
     let name = "Datadog"
     let systemImage = "dog"
     let metadata = ExtensionMetadata(
-        version: "1.10.0", author: .dash,
+        version: "1.10.1", author: .dash,
         summary: "Your Datadog site, read-only: monitors, metrics, logs, events, incidents, dashboards, SLOs, hosts and services.",
-        category: .monitoring, tags: ["datadog", "monitoring", "observability", "apm", "logs"], minimumDashKit: "2.8.0")
+        category: .monitoring, tags: ["datadog", "monitoring", "observability", "apm", "logs"], minimumDashKit: "2.9.0")
     let secretKeys = [SecretKey("api_key", "API key"), SecretKey("app_key", "Application key")]
     let secrets: SecretStore? = SecretStore(extensionID: "datadog")
 
@@ -158,6 +158,8 @@ final class DatadogIntegration: Integration {
 
     /// Cuts output Claude doesn't need whole.
     static func limited(_ value: JSONValue) -> JSONValue {
+        // Cleaned before it's cut: in cut JSON, a value can't be told secret by its name.
+        let value = Sanitizer.clean(value)
         let text = value.jsonString()
         return text.count > maxToolCharacters ? .string(String(text.prefix(maxToolCharacters)) + "\n[truncated]") : value
     }

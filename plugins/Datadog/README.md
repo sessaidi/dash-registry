@@ -9,8 +9,8 @@ and posts activity when a monitor starts alerting.
 | | |
 |---|---|
 | Plugin id | `datadog` |
-| Version | 1.10.0 |
-| Minimum DashKit | 2.8.0 |
+| Version | 1.10.1 |
+| Minimum DashKit | 2.9.0 |
 | Layers | integration (provides `datadog`), feature `datadog-monitors` (requires `datadog`) |
 
 ## Setup
@@ -54,7 +54,7 @@ Answers to queries are kept for a day.
 | `datadog.slo_history` | `datadog_slo_history` | An SLO's history | 15 min |
 | `datadog.hosts` | `datadog_hosts` | Hosts with apps, tags, up and muted state | 15 min |
 | `datadog.services` | `datadog_services` | Service catalog entries | 1 hour |
-| `datadog.api` | `datadog_api_read` | Any `/api/` path, GET only (no full URLs, no `..`) | 5 min |
+| `datadog.api` | `datadog_api_read` | Any `/api/` path, GET only (no full URLs, no `..`, no API or application keys) | 5 min |
 
 Relative windows (`minutes`, `now-15m`) count from the fetch. Answers over 60,000 characters are
 cut. DashQL datasets: `datadog_monitors`, `datadog_incidents` and `datadog_slos` (from the tables

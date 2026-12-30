@@ -138,11 +138,14 @@ extension DatadogIntegration {
         ]
     }
 
-    /// A raw path for `datadog.api`: only `/api/` paths on the configured site.
+    /// A raw path for `datadog.api`: only `/api/` paths on the configured site, and none that lists keys.
     nonisolated static func apiPath(_ input: JSONValue) throws -> String {
         let path = input["path"]?.string ?? ""
-        guard path.hasPrefix("/api/"), !path.contains("://"), !path.contains("..") else {
-            throw ToolError("Give a path starting with /api/ (no full URLs).")
+        guard path.hasPrefix("/api/") else { throw ToolError("Give a path starting with /api/ (no full URLs).") }
+        let parts = try RequestTarget(path).segments.map { $0.lowercased() }
+        // api_key, api_keys, application_key, application_keys, current_user/application_keys…
+        guard !parts.contains(where: { $0.hasSuffix("_key") || $0.hasSuffix("_keys") }) else {
+            throw ToolError("Datadog's keys are secret: Dash never reads or stores them.")
         }
         return path
     }
