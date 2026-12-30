@@ -33,8 +33,8 @@ targets:
       properties:
         CFBundleExecutable: "$(EXECUTABLE_NAME)"
         DashPluginID: atlassian
-        DashPluginVersion: "1.12.0"
-        DashKitMinimumVersion: "2.8.0"
+        DashPluginVersion: "1.12.1"
+        DashKitMinimumVersion: "2.9.0"
     settings:
       base:
         WRAPPER_EXTENSION: dashplugin

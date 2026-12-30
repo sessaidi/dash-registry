@@ -100,6 +100,46 @@ struct AtlassianActionsTests {
         #expect(label.status == .failed && label.attempts == 3)
     }
 
+    nonisolated static let harmful: [(String, JSONValue)] = [
+        ("atlassian.issue.comment.delete", ["key": "KAN-9?x=", "id": "1"]),
+        ("atlassian.issue.comment.delete", ["key": "KAN-9", "id": "../../KAN-9"]), ("atlassian.issue.comment.delete", ["key": "KAN-9", "id": ""]),
+        ("atlassian.worklog.delete", ["key": "KAN-9", "id": "1?x="]), ("atlassian.issue.watch", ["key": "KAN-9/../KAN-1"]),
+        ("atlassian.issue.link.add", ["key": "KAN-9", "other": "KAN", "type": "Blocks"]),
+        ("atlassian.issue.comment.unreact", ["comment_id": "1", "emoji": "../x"]),
+        ("atlassian.issue.comment.add", ["key": "KAN-9", "text": "Looks good", "document": ["type": "doc", "version": 1, "content": []]]),
+    ]
+
+    @Test(arguments: harmful)
+    func anInputThatChangesTheRequestIsNeverQueued(_ action: String, _ input: JSONValue) async throws {
+        let (sandbox, atlassian, queue) = make { _ in StubURLProtocol.Response(status: 204) }
+        defer { sandbox.cleanUp() }
+        await #expect(throws: ToolError.self) { try await queue.submit(ActionRequest(action: action, input: input, requester: .dashii)) }
+        #expect(queue.records.isEmpty)
+        // One queued by an older Dash is refused when it runs.
+        if action.hasSuffix("delete") {
+            let executor = try #require(atlassian.executors.first { $0.id == action })
+            _ = try? await executor.run(input)
+            #expect(sent().isEmpty, "\(sent().map(\.path))")
+        }
+    }
+
+    @Test func cardsSayWhatWillBeSent() async throws {
+        let (sandbox, _, queue) = make { _ in StubURLProtocol.Response(status: 204) }
+        defer { sandbox.cleanUp() }
+        func card(_ action: String, _ input: JSONValue) async throws -> String {
+            try await queue.submit(ActionRequest(action: action, input: input, requester: .dashii)).summary
+        }
+        #expect(try await card("atlassian.issue.assign", ["key": "kan-9", "account_id": "acc-1", "name": "Sam"])
+            == "Assign KAN-9 to account acc-1 (called “Sam” in the request)")
+        #expect(try await card("atlassian.issue.assign", ["key": "KAN-9", "account_id": "acc-1", "name": "Sam", "name_checked": true])
+            == "Assign KAN-9 to account acc-1 (called “Sam” in the request)")
+        #expect(try await card("atlassian.issue.sprint.move", ["key": "KAN-9", "sprint": 42]) == "Move KAN-9 to sprint 42")
+        let document = AtlassianFormats.document("From the document")
+        #expect(try await card("atlassian.issue.comment.edit", ["key": "KAN-9", "id": "1", "document": document]) == "Edit a comment on KAN-9: “From the document”")
+        let known = try AtlassianIntegration.settled(["key": "KAN-9", "account_id": "acc-1", "name": "Sam"], sprint: { _ in nil }, person: { _ in "Alex" })
+        #expect(known["name"] == "Alex" && AtlassianIntegration.label(known, name: "name", id: "x") == "Alex")
+    }
+
     @Test func inputsAreCheckedAndShaped() async throws {
         let (sandbox, _, queue) = make { request in
             request.url?.path() == "/rest/api/3/issue/KAN-123/worklog" ? Self.json(["id": "777"], status: 201) : StubURLProtocol.Response(status: 204)

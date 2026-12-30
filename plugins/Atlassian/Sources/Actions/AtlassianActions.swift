@@ -1,13 +1,23 @@
 import DashKit
 import Foundation
+import SwiftData
 
 /// What Dash can change in Jira for the user, run only through the actions queue (DashKit 2.5).
 ///
 /// Features never write to Jira themselves: Jira Board's buttons `perform` these (the user's
 /// click), and Dashii, agents and Flows `propose` them (the user approves each). Each one reads
 /// what it changes first where that's cheap, so the queue can offer Undo.
+///
+/// What identifies something (issue keys, comment and worklog ids) is checked when the action is
+/// asked for and again when its address is built: it can't turn one request into another.
 extension AtlassianIntegration {
     var executors: [ActionExecutor] {
+        uncheckedExecutors.map { executor in
+            executor.resolving { [weak self] input in try Self.settled(input, sprint: { self?.sprintName($0) }, person: { self?.personName($0) }) }
+        }
+    }
+
+    private var uncheckedExecutors: [ActionExecutor] {
         let key = JSONSchema.string("Issue key, e.g. KAN-123.")
         let target: @MainActor (JSONValue) -> String = { $0["key"]?.string ?? "" }
         return [
@@ -40,7 +50,7 @@ extension AtlassianIntegration {
                 properties: ["key": key, "account_id": JSONSchema.string("The assignee's Atlassian account id; empty to unassign."),
                              "name": JSONSchema.string("Their name, for the approval card.")],
                 required: ["key"], idempotent: true, target: target,
-                describe: { input in input.string("account_id").isEmpty ? "Unassign \(input.string("key"))" : "Assign \(input.string("key")) to \(input["name"]?.string ?? input.string("account_id"))" },
+                describe: { input in input.string("account_id").isEmpty ? "Unassign \(input.string("key"))" : "Assign \(input.string("key")) to \(Self.label(input, name: "name", id: "account \(input.string("account_id"))"))" },
                 snapshot: { [weak self] input in
                     let assignee = try await self?.issueFields(input.string("key"), "assignee")["assignee"] ?? .null
                     return ["account_id": assignee["accountId"] ?? "", "name": assignee["displayName"] ?? nil]
@@ -57,7 +67,7 @@ extension AtlassianIntegration {
                 summary: "Post a comment on a Jira issue: plain text (blank lines separate paragraphs), or an Atlassian Document Format `document` (a reply with a mention and a quote).",
                 properties: ["key": key, "text": JSONSchema.string("Comment text."), "document": JSONSchema.object("Optional ADF document instead of text.")],
                 required: ["key"], target: target,
-                describe: { input in "Comment on \(input.string("key")): “\(Self.preview(input["text"]?.string ?? AtlassianFormats.text(fromADF: input["document"])))”" },
+                describe: { input in "Comment on \(input.string("key")): “\(Self.commentPreview(input))”" },
                 undo: { input, _, result in
                     result["id"]?.string.map { ActionUndo(action: "atlassian.issue.comment.delete", input: ["key": input["key"] ?? nil, "id": .string($0)]) }
                 }
@@ -73,7 +83,7 @@ extension AtlassianIntegration {
                 properties: ["key": key, "id": JSONSchema.string("Comment id."), "text": JSONSchema.string("New text."),
                              "document": JSONSchema.object("Optional ADF document instead of text.")],
                 required: ["key", "id"], idempotent: true, target: target,
-                describe: { "Edit a comment on \($0.string("key")): “\(Self.preview($0["text"]?.string ?? ""))”" },
+                describe: { "Edit a comment on \($0.string("key")): “\(Self.commentPreview($0))”" },
                 snapshot: { [weak self] input in
                     ["document": try await self?.jira("GET", "rest/api/3/issue/\(input.string("key"))/comment/\(input.string("id"))")["body"] ?? .null]
                 },
@@ -240,7 +250,7 @@ extension AtlassianIntegration {
                 properties: ["key": key, "sprint": JSONSchema.integer("Sprint id; leave out for the backlog."),
                              "sprint_name": JSONSchema.string("The sprint's name, for the approval card.")],
                 required: ["key"], idempotent: true, target: target,
-                describe: { input in input["sprint"]?.int == nil ? "Move \(input.string("key")) to the backlog" : "Move \(input.string("key")) to \(input["sprint_name"]?.string ?? "sprint \(input["sprint"]?.int ?? 0)")" },
+                describe: { input in input["sprint"]?.int == nil ? "Move \(input.string("key")) to the backlog" : "Move \(input.string("key")) to \(Self.label(input, name: "sprint_name", id: "sprint \(input["sprint"]?.int ?? 0)"))" },
                 snapshot: { [weak self] input in
                     let sprint = try await self?.jira("GET", "rest/agile/1.0/issue/\(input.string("key"))", query: [URLQueryItem(name: "fields", value: "sprint")])["fields"]?["sprint"] ?? .null
                     return ["sprint": sprint["id"] ?? .null, "sprint_name": sprint["name"] ?? .null]
@@ -317,6 +327,10 @@ extension AtlassianIntegration {
     @discardableResult
     func jira(_ method: String, _ path: String, _ body: JSONValue? = nil, query: [URLQueryItem] = []) async throws -> JSONValue {
         let connection = try requireConnection()
+        // Every part was checked where it came from; this is where a missed one would do harm.
+        guard !path.contains(".."), !path.contains("//"), !path.hasSuffix("/"), path.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "/-_.".contains($0)) }) else {
+            throw ToolError("Bad Jira path \(path).")
+        }
         guard var components = connection.url(path).flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else {
             throw ToolError("Bad Jira path \(path).")
         }
@@ -333,6 +347,66 @@ extension AtlassianIntegration {
     }
 
     // MARK: Inputs
+
+    /// The input as the card shows it and the run uses it: keys and ids of the right shape, one
+    /// text, and the names of the person and the sprint as Dash knows them, not as the caller says.
+    nonisolated static func settled(_ input: JSONValue, sprint: (Int) -> String?, person: (String) -> String?) throws -> JSONValue {
+        guard var fields = input.object else { throw ToolError("Give the action's input.") }
+        for name in ["key", "other"] {
+            guard let value = fields[name], value != .null else { continue }
+            let key = value.string?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
+            guard validIssueKey(key) else { throw ToolError("Issue key should look like KAN-1234.") }
+            fields[name] = .string(key)
+        }
+        for name in ["id", "comment_id"] {
+            guard let value = fields[name], value != .null else { continue }
+            let id = value.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? value.int.map(String.init) ?? ""
+            guard !id.isEmpty, id.allSatisfy({ $0.isASCII && $0.isNumber }) else { throw ToolError("\(name) should be digits, like 10042.") }
+            fields[name] = .string(id)
+        }
+        if let emoji = fields["emoji"]?.string, emoji.isEmpty || !emoji.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) {
+            throw ToolError("emoji should be an emoji id, like 1f44d.")
+        }
+        if let document = fields["document"], document != .null, fields["text"]?.string?.isEmpty == false {
+            throw ToolError("Give the comment as text or as a document, not both: only one can be posted.")
+        }
+        if let account = fields["account_id"]?.string, !account.isEmpty { check("name", person(account)) }
+        if let id = fields["sprint"]?.int { check("sprint_name", sprint(id)) }
+
+        func check(_ name: String, _ known: String?) {
+            fields["name_checked"] = nil
+            if let known, !known.isEmpty {
+                fields[name] = .string(known)
+                fields["name_checked"] = true
+            }
+        }
+        return .object(fields)
+    }
+
+    /// A person or a sprint on a card: its name when Dash knows it, else what will really be sent,
+    /// with the name the caller gave marked as such.
+    nonisolated static func label(_ input: JSONValue, name: String, id: String) -> String {
+        guard let given = input[name]?.string, !given.isEmpty else { return id }
+        return input["name_checked"]?.bool == true ? given : "\(id) (called “\(preview(given))” in the request)"
+    }
+
+    /// A sprint's name in the tables Dash filled.
+    private func sprintName(_ id: Int) -> String? {
+        let rows = try? database?.context.fetch(FetchDescriptor<AtlassianSprint>(predicate: #Predicate { $0.sprintID == id }))
+        return rows?.first?.name
+    }
+
+    /// Someone's name from the comments Dash fetched.
+    private func personName(_ account: String) -> String? {
+        let rows = try? database?.context.fetch(FetchDescriptor<AtlassianComment>(predicate: #Predicate { $0.authorID == account }))
+        return rows?.first?.author
+    }
+
+    /// The start of the comment that will be posted.
+    nonisolated static func commentPreview(_ input: JSONValue) -> String {
+        if let document = input["document"], document != .null { return preview(AtlassianFormats.text(fromADF: document)) }
+        return preview(input["text"]?.string ?? "")
+    }
 
     /// A comment's body: the given ADF document, or the text as paragraphs.
     nonisolated static func body(_ input: JSONValue) throws -> JSONValue {
