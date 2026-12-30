@@ -114,10 +114,10 @@ struct IntegrationTests {
         google.saysSignIn = false
         #expect(gke.googleSignIn == nil && !gke.googleSignInNeeded)
         google.saysSignIn = true
-        // Turned off, it gives tokens but doesn't listen: no button, and fetching isn't held back
-        // (its next request finds the new sign-in).
+        // Turned off, its account is out of use: no button, no token, and the reason is said.
         other.disabled = ["gcp"]
-        #expect(gke.googleSignIn == nil && gke.syncBlocked == nil && gke.googleIsTurnedOff && !k8s.googleIsTurnedOff)
+        #expect(gke.googleSignIn == nil && gke.googleIsTurnedOff && !k8s.googleIsTurnedOff)
+        #expect(gke.connection == nil && gke.syncBlocked?.contains("turned off") == true)
         withExtendedLifetime((host, other)) {}
     }
 
@@ -208,6 +208,9 @@ struct IntegrationTests {
         "api/v1/pods", "https://evil.test/api", "//evil.test/api", "/api/v1/../../etc", "/api/v1/namespaces/default/pods/web/exec?command=sh",
         "/api/v1/namespaces/default/pods/web/attach", "/api/v1/namespaces/default/services/web/proxy/", "/api/v1/pods?watch=true",
         "/api/v1/pods?watch", "/api/v1/namespaces/a/pods/b/log?follow=1",
+        "/api/v1/namespaces/a/pods/web%2Fproxy", "/api/v1/namespaces/a/pods/web%252Fexec", "/api/v1/watch/pods", "/apis/apps/v1/watch/deployments",
+        "/api/v1/pods?w%61tch=true", "/api/v1/secrets", "/api/v1/namespaces/a/secrets/db", "/api/v1/namespaces/a/%73ecrets/db",
+        "/api/v1/namespaces/secrets/secrets",
     ])
     func getRefusesNonReads(path: String) {
         #expect(throws: ToolError.self) { try KubernetesIntegration.checkReadOnly(path) }
@@ -217,6 +220,8 @@ struct IntegrationTests {
         try KubernetesIntegration.checkReadOnly("/api/v1/pods?watch=false&limit=10")
         try KubernetesIntegration.checkReadOnly("/apis/apps/v1/deployments")
         try KubernetesIntegration.checkReadOnly("/api/v1/namespaces/default/pods/web/log?tailLines=100")
+        try KubernetesIntegration.checkReadOnly("/api/v1/namespaces/secrets/pods")
+        try KubernetesIntegration.checkReadOnly("/apis/bitnami.com/v1alpha1/sealedsecrets")
     }
 
     @Test func metadataAndPlugin() {
@@ -225,7 +230,7 @@ struct IntegrationTests {
         let k8s = extensions[0]
         #expect(k8s.layer == .integration)
         #expect(k8s.optional == ["gcp"])
-        #expect(extensions.allSatisfy { $0.metadata.version == "1.18.0" && $0.metadata.minimumDashKit == "2.8.0" })
+        #expect(extensions.allSatisfy { $0.metadata.version == "1.18.1" && $0.metadata.minimumDashKit == "2.9.0" })
         #expect(k8s.metadata.category == .cloud)
         #expect(k8s.metadata.author == .dash)
         #expect(extensions[1].requires == ["kubernetes"])

@@ -25,8 +25,8 @@ final class KubernetesIntegration: Integration {
     let systemImage = "helm"
     let optional = ["gcp"]
     let metadata = ExtensionMetadata(
-        version: "1.18.0", author: .dash, summary: "Your kubeconfig's clusters, read in-process: read-only API access for Dashii and features.",
-        category: .cloud, tags: ["kubernetes", "k8s", "kubeconfig", "gke"], minimumDashKit: "2.8.0")
+        version: "1.18.1", author: .dash, summary: "Your kubeconfig's clusters, read in-process: read-only API access for Dashii and features.",
+        category: .cloud, tags: ["kubernetes", "k8s", "kubeconfig", "gke"], minimumDashKit: "2.9.0")
 
     static let googleProbe = URL(string: "https://www.googleapis.com")!
 
@@ -96,14 +96,14 @@ final class KubernetesIntegration: Integration {
 
     /// Where Google Cloud's sign-in stands (its `exports["signIn"]`: needed, running, error), for
     /// a context that uses its token. nil with a Google Cloud plugin that doesn't say, or that is
-    /// turned off: it gives tokens but doesn't listen.
+    /// turned off.
     var googleSignIn: JSONValue? {
-        guard needsGoogle, let host, let google = host.integration("gcp"), host.isEnabled(google) else { return nil }
+        guard needsGoogle, let google = host?.integration("gcp") else { return nil }
         return google.exports["signIn"]
     }
-    /// Google Cloud is installed but off, so nobody would answer the sign-in button.
+    /// Google Cloud is installed but off: its account is out of use, here too.
     var googleIsTurnedOff: Bool {
-        guard needsGoogle, let host, let google = host.integration("gcp") else { return false }
+        guard needsGoogle, let host, let google = host.extensions.first(where: { $0.id == "gcp" }) else { return false }
         return !host.isEnabled(google)
     }
     var googleSignInNeeded: Bool { googleSignIn?["needed"]?.bool == true }
@@ -117,6 +117,7 @@ final class KubernetesIntegration: Integration {
         if let resolveError { return resolveError }
         guard let resolved else { return "No context selected." }
         if case .unsupported(let reason) = resolved.auth { return reason }
+        if googleIsTurnedOff { return "Context \(resolved.name) signs in through Google Cloud, which is turned off. Turn it on in Settings › Integrations." }
         if needsGoogle, !googleAvailable { return "Context \(resolved.name) uses gke-gcloud-auth-plugin: connect the Google Cloud integration first." }
         return nil
     }

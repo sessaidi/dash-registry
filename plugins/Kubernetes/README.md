@@ -11,8 +11,8 @@ at a time. Its fetchers store what the cluster answers in Dash, and Dashii reads
 | | |
 |---|---|
 | Plugin id | `kubernetes` |
-| Version | 1.18.0 |
-| Minimum DashKit | 2.8.0 |
+| Version | 1.18.1 |
+| Minimum DashKit | 2.9.0 |
 | Layer | integration `kubernetes` + feature `kubernetes-pods` (requires `kubernetes`) |
 | Requires | nothing |
 | Optional | `gcp` (Google Cloud), for contexts that use `gke-gcloud-auth-plugin` |
@@ -77,7 +77,7 @@ stored with the answer). Answers to queries are kept for a day.
 | `k8s.events` | `k8s_events` | Events, newest first; warnings only by default | 2 min |
 | `k8s.top_pods` | `k8s_top_pods` | CPU and memory per container (needs metrics-server) | 1 min |
 | `k8s.rollout_status` | `k8s_rollout_status` | Whether a deployment's rollout finished | 1 min |
-| `k8s.api` | `k8s_api_read` | Any API path, GET only: refuses `exec`, `attach`, `portforward`, `proxy`, and `watch`/`follow` queries; text cut at 100,000 characters | 5 min |
+| `k8s.api` | `k8s_api_read` | Any API path, GET only: refuses `exec`, `attach`, `portforward`, `proxy`, watches, `follow` and Secrets; text cut at 100,000 characters | 5 min |
 
 `k8s_contexts` reads the kubeconfig (no request). DashQL datasets: `k8s_pods` and `k8s_namespaces`
 (from the tables below), `k8s_events` and `k8s_objects` (every stored answer), each row with
@@ -102,11 +102,15 @@ in Settings › Automation › Actions. `k8s_rollout_restart` and `k8s_scale` (y
 Dashii and agents never get them) and the pod sheet's **Delete** `perform` them; Dashii, agents
 and Flows can only propose them, and a proposal waits for your approval.
 
+Each takes a `context` and a `namespace`; without them, the ones in use when it's asked for are
+written into the action. The approval card names them, and the run and Undo go there even if you've
+switched to another cluster since.
+
 | Action | What it does | Undo |
 |---|---|---|
 | `kubernetes.deployment.restart` | Restarts a deployment's pods (kubectl rollout restart) | None |
 | `kubernetes.deployment.scale` | Sets a deployment's replicas, 0 to 50 | The previous count |
-| `kubernetes.pod.delete` | Deletes a pod, on the current context or another | None |
+| `kubernetes.pod.delete` | Deletes a pod | None |
 
 ## Events
 
@@ -128,7 +132,7 @@ TEST=1 scripts/build-plugins.sh Kubernetes   # generate the project, run Kuberne
 scripts/build-plugins.sh Kubernetes          # build and zip without the tests
 ```
 
-The script writes `dist/kubernetes-1.18.0.dashplugin.zip` and regenerates `registry.json`. To
+The script writes `dist/kubernetes-1.18.1.dashplugin.zip` and regenerates `registry.json`. To
 try a build in a running Dash, copy
 `build/Kubernetes/Build/Products/Release/KubernetesPlugin.dashplugin` into
 `~/Library/Application Support/Dash/Plugins`.

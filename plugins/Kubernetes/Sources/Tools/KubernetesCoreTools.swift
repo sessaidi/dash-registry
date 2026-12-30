@@ -10,25 +10,49 @@ extension KubernetesIntegration {
 
     static let maxCharacters = 100_000
 
-    /// Rejects anything that isn't a plain read: full URLs, `..`, watches, follows and streaming subresources.
+    /// Rejects anything that isn't a plain read of something that isn't secret: full URLs, `..`,
+    /// watches, follows, streaming subresources and Secrets. Judged on the decoded path, as the
+    /// API server reads it.
     static func checkReadOnly(_ path: String) throws {
-        guard path.hasPrefix("/"), !path.contains("://"), !path.hasPrefix("//") else {
-            throw ToolError("path must be an API path starting with /, e.g. /api/v1/namespaces/default/pods.")
-        }
-        let parts = path.split(separator: "?", maxSplits: 1)
-        let segments = parts[0].split(separator: "/").map { $0.removingPercentEncoding ?? String($0) }
-        if segments.contains("..") || segments.contains(".") { throw ToolError("path must not contain . or .. segments.") }
+        let target = try RequestTarget(path)
+        let parts = target.segments.map { $0.lowercased() }
         let streaming: Set<String> = ["exec", "attach", "portforward", "proxy"]
-        if let segment = segments.first(where: { streaming.contains($0) }) {
+        if let segment = parts.first(where: { streaming.contains($0) }) {
             throw ToolError("\(segment) is not a read-only request; k8s.api only reads resources.")
         }
-        if parts.count == 2 {
-            for item in parts[1].split(separator: "&") {
-                let pair = item.split(separator: "=", maxSplits: 1).map { $0.removingPercentEncoding ?? String($0) }
-                if ["watch", "follow"].contains(pair[0].lowercased()), pair.count == 1 || !["false", "0"].contains(pair[1].lowercased()) {
-                    throw ToolError("\(pair[0]) requests stream forever; ask for a plain list instead.")
+        // The old form of a watch: /api/v1/watch/… and /apis/<group>/<version>/watch/….
+        if parts.dropFirst(2).first == "watch" || (parts.first == "apis" && parts.dropFirst(3).first == "watch") {
+            throw ToolError("Watches stream forever; ask for a plain list instead.")
+        }
+        for item in target.query where ["watch", "follow"].contains(item.name.lowercased()) && !["false", "0"].contains(item.value?.lowercased() ?? "") {
+            throw ToolError("\(item.name) requests stream forever; ask for a plain list instead.")
+        }
+        // A namespace may be called "secrets"; anything else by that name is the resource.
+        if parts.indices.contains(where: { parts[$0] == "secrets" && ($0 == 0 || parts[$0 - 1] != "namespaces") }) {
+            throw ToolError("Dash never reads Secret values. k8s.list and k8s.describe with kind secret give their names and keys.")
+        }
+    }
+
+    /// An answer as Dash may keep it: a Secret's values, and the copy of the whole object kubectl
+    /// leaves in an annotation (a Secret's values or a pod's variables again), are gone; so are
+    /// values whose name says they're secret.
+    static func withoutSecrets(_ value: JSONValue) -> JSONValue { Sanitizer.clean(stripped(value)) }
+
+    private static func stripped(_ value: JSONValue) -> JSONValue {
+        switch value {
+        case .array(let items): return .array(items.map(stripped))
+        case .object(var fields):
+            let secret = fields["kind"]?.string == "Secret"
+            for (name, field) in fields {
+                if secret, name == "data" || name == "stringData" {
+                    fields[name] = .object((field.object ?? [:]).mapValues { _ in "<redacted>" })
+                } else {
+                    fields[name] = stripped(field)
                 }
             }
+            fields["kubectl.kubernetes.io/last-applied-configuration"] = nil
+            return .object(fields)
+        default: return value
         }
     }
 
@@ -50,9 +74,11 @@ extension KubernetesIntegration {
     /// The same through a client (retries, rate-limit pause).
     static func get(_ path: String, client: IngestClient) async throws -> JSONValue {
         let data = try await client.data(path)
-        let text = String(decoding: data, as: UTF8.self)
+        // Cleaned before it's cut: cut JSON is only text, where a value can't be told by its name.
+        let json = (try? JSONValue.parse(data)).map(withoutSecrets)
+        let text = json?.jsonString() ?? String(decoding: data, as: UTF8.self)
         if text.count > maxCharacters { return .string(String(text.prefix(maxCharacters)) + "\n[truncated]") }
-        return (try? JSONValue.parse(data)) ?? .string(text)
+        return json ?? .string(text)
     }
 }
 

@@ -74,11 +74,9 @@ extension KubernetesIntegration {
                 let name = text(input, "name"), space = text(input, "namespace")
                 let client = try k8s.ingestClient
                 var object = try await client.json(try k8s.collectionPath(resolved.name, namespace: space) + "/\(name)")
-                if resolved.name == "secrets", case .object(var fields) = object {
-                    fields["data"] = .object((fields["data"]?.object ?? [:]).mapValues { _ in "<redacted>" })
-                    fields["stringData"] = nil
-                    object = .object(fields)
-                }
+                // Its kind decides what's removed: say it even if the answer doesn't.
+                if resolved.name == "secrets" { object = object.merging(["kind": "Secret"]) }
+                object = Self.withoutSecrets(object)
                 if case .object(var fields) = object, case .object(var metadata)? = fields["metadata"] {
                     metadata["managedFields"] = nil
                     fields["metadata"] = .object(metadata)
@@ -136,7 +134,7 @@ extension KubernetesIntegration {
                 return ["done": .bool(done), "desired": .number(Double(desired)), "updated": status?["updatedReplicas"] ?? 0,
                         "ready": status?["readyReplicas"] ?? 0, "available": status?["availableReplicas"] ?? 0, "conditions": status?["conditions"] ?? []]
             },
-            KubernetesResource(what: "api", summary: "Any Kubernetes API path on the current context (GET only) when no other fetcher fits, e.g. /api/v1/nodes or /apis/apps/v1/namespaces/prod/deployments/web. Watches, exec, attach, port-forward and proxy are refused; the answer is stored cut to 200 KB.",
+            KubernetesResource(what: "api", summary: "Any Kubernetes API path on the current context (GET only) when no other fetcher fits, e.g. /api/v1/nodes or /apis/apps/v1/namespaces/prod/deployments/web. Watches, exec, attach, port-forward, proxy and Secrets are refused; the answer is stored cut to 200 KB.",
                                properties: ["path": JSONSchema.string("API path starting with /, with an optional query string.")], required: ["path"],
                                queryShaped: true, reader: "k8s_api_read") { k8s, input in
                 try await Self.get(text(input, "path"), client: try k8s.ingestClient)

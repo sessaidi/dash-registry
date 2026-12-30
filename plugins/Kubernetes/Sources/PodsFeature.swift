@@ -15,8 +15,8 @@ final class PodsFeature: DashExtension {
     let systemImage = "cube.box"
     let requires = ["kubernetes"]
     let metadata = ExtensionMetadata(
-        version: "1.18.0", author: .dash, summary: "Browse pods like k9s: context, namespace, filters, and a detail view with logs, events and YAML.",
-        category: .cloud, tags: ["kubernetes", "pods"], minimumDashKit: "2.8.0")
+        version: "1.18.1", author: .dash, summary: "Browse pods like k9s: context, namespace, filters, and a detail view with logs, events and YAML.",
+        category: .cloud, tags: ["kubernetes", "pods"], minimumDashKit: "2.9.0")
 
     static let refreshInterval: Duration = .seconds(30)
 
@@ -52,9 +52,18 @@ final class PodsFeature: DashExtension {
         var warnings: [String: [String]] = [:]
         var lastSync: Date?
         var error: String?
+        /// The context the pods came from.
+        var context: String?
     }
 
     private(set) var browsing: [BrowseKey: Browse] = [:]
+
+    /// What was fetched for a widget, if it's from the context the widget shows now: after a
+    /// switch, one cluster's pods must not appear (or be deleted) under another's name.
+    func browse(_ key: BrowseKey) -> Browse? {
+        browsing[key].flatMap { $0.context == key.context ?? cluster?.activeContext ? $0 : nil }
+    }
+
     /// Each context's namespaces, for the widget settings ("" is the active context).
     private(set) var namespaces: [String: [String]] = [:]
 
@@ -67,8 +76,17 @@ final class PodsFeature: DashExtension {
 
     /// Fetches what a widget shows. Each widget calls this on its own refresh interval.
     func refresh(browsing key: BrowseKey) async {
-        guard let cluster, let connection = cluster.connection(context: key.context) else {
-            browsing[key, default: Browse()].error = "Can't connect to context \(key.context ?? cluster?.activeContext ?? "in use")."
+        let context = key.context ?? cluster?.activeContext
+        /// The user may have switched while the cluster answered: that answer is another one's.
+        func isCurrent() -> Bool { context == key.context ?? self.cluster?.activeContext }
+        func fail(_ message: String) {
+            guard isCurrent() else { return }
+            var kept = browsing[key].flatMap { $0.context == context ? $0 : nil } ?? Browse(context: context)
+            kept.error = message
+            browsing[key] = kept
+        }
+        guard let cluster, let connection = cluster.connection(context: context) else {
+            fail("Can't connect to context \(context ?? "in use").")
             return
         }
         let namespace = key.namespace.isEmpty ? defaultNamespace(context: key.context) : key.namespace
@@ -82,9 +100,10 @@ final class PodsFeature: DashExtension {
                     warnings = PodSummary.warnings(events)
                 }
             }
-            browsing[key] = Browse(pods: PodSummary.list(list), warnings: warnings, lastSync: .now)
+            guard isCurrent() else { return }
+            browsing[key] = Browse(pods: PodSummary.list(list), warnings: warnings, lastSync: .now, context: context)
         } catch {
-            browsing[key, default: Browse()].error = error.localizedDescription
+            fail(error.localizedDescription)
         }
     }
 

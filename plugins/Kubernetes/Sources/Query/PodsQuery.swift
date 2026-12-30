@@ -45,8 +45,8 @@ extension PodsFeature {
             guard let self else { return [] }
             var rows: [String: JSONValue] = [:]
             for pod in pods { rows["\(context ?? "")|\(pod.id)"] = pod.queryRow(context: context) }
-            for (key, browse) in browsing {
-                for pod in browse.pods { rows["\(key.context ?? context ?? "")|\(pod.id)"] = pod.queryRow(context: key.context ?? context, warnings: browse.warnings[pod.id] ?? []) }
+            for browse in browsing.values {
+                for pod in browse.pods { rows["\(browse.context ?? "")|\(pod.id)"] = pod.queryRow(context: browse.context, warnings: browse.warnings[pod.id] ?? []) }
             }
             return rows.sorted { $0.key < $1.key }.map(\.value)
         }]

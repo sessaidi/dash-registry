@@ -41,9 +41,6 @@ struct KubernetesSettings: View {
                     Button("Reload kubeconfig") { kubernetes.reload(); Task { await kubernetes.verify() } }
                     AsyncButton("Check") { await kubernetes.verify() }
                 }
-                if kubernetes.googleIsTurnedOff, case .failed = kubernetes.connectionState {
-                    Text("Google Cloud is turned off. Turn it on to sign in to Google from here.").font(.callout).foregroundStyle(.secondary)
-                }
                 if let signIn = kubernetes.googleSignIn, kubernetes.googleSignInNeeded || signIn["running"]?.bool == true { googleSignInRow(signIn) }
             } header: {
                 Text("Cluster")

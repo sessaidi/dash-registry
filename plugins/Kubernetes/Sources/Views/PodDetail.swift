@@ -44,8 +44,9 @@ struct PodDetailSheet: View {
     }
 
     let pod: PodSummary
-    /// The widget's context; nil is the one the integration uses.
-    let context: String?
+    /// The context the pod was listed from, kept while the sheet is open: Delete must not follow
+    /// a switch to another cluster.
+    @State private var context: String?
     let feature: PodsFeature
     let host: any ExtensionContext
     /// Called after the pod was deleted, so the list catches up at once.
@@ -57,7 +58,15 @@ struct PodDetailSheet: View {
     @State private var error: String?
     @State private var confirmDelete = false
 
-    private var contextName: String? { context ?? feature.cluster?.activeContext }
+    init(pod: PodSummary, context: String?, feature: PodsFeature, host: any ExtensionContext, onChange: @escaping () async -> Void = {}) {
+        self.pod = pod
+        _context = State(initialValue: context ?? feature.cluster?.activeContext)
+        self.feature = feature
+        self.host = host
+        self.onChange = onChange
+    }
+
+    private var contextName: String? { context }
     private var connection: IntegrationConnection? { feature.cluster?.connection(context: context) }
     private var current: PodSummary { object.flatMap(PodSummary.init) ?? pod }
 
@@ -106,9 +115,9 @@ struct PodDetailSheet: View {
         .confirmationDialog("Delete pod \(pod.name)?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { Task { await delete() } }
         } message: {
-            Text(current.owner == nil
+            Text("On \(contextName ?? "the current context"). " + (current.owner == nil
                  ? "This pod has no controller: it will not come back."
-                 : "Its \(current.owner!.split(separator: "/").first ?? "controller") will create a replacement.")
+                 : "Its \(current.owner!.split(separator: "/").first ?? "controller") will create a replacement."))
         }
     }
 
@@ -119,7 +128,7 @@ struct PodDetailSheet: View {
     private func load() async {
         guard let connection else { error = "Kubernetes isn't connected."; return }
         do {
-            object = try await connection.get(podPath, service: "Kubernetes")
+            object = KubernetesIntegration.withoutSecrets(try await connection.get(podPath, service: "Kubernetes"))
             let selector = "involvedObject.name=\(pod.name)".addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
             let list = try await connection.get("/api/v1/namespaces/\(pod.namespace)/events?fieldSelector=\(selector)", service: "Kubernetes")
             events = (list["items"]?.array ?? []).sorted { Self.eventTime($0) > Self.eventTime($1) }

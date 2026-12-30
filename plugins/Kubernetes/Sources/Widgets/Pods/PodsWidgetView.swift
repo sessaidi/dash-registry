@@ -60,7 +60,7 @@ struct PodsWidgetView: View {
             }
     }
 
-    private var browse: PodsFeature.Browse? { feature?.browsing[config.browseKey] }
+    private var browse: PodsFeature.Browse? { feature?.browse(config.browseKey) }
 
     /// The pods the settings' filters keep, sorted.
     private var filteredPods: [PodSummary] {
@@ -89,9 +89,9 @@ struct PodsWidgetView: View {
         if let feature {
             content(feature)
                 .environment(\.podSelectedID, selectedID)
-                .sheet(item: $opened) { PodDetailSheet(pod: $0, context: config.context, feature: feature, host: host) { await feature.refresh(browsing: config.browseKey) } }
-                // Each widget refreshes on its own interval; restarts when its settings change.
-                .task(id: "\(config.browseKey.hashValue)|\(config.refreshInterval)") {
+                .sheet(item: $opened) { PodDetailSheet(pod: $0, context: config.context ?? browse?.context, feature: feature, host: host) { await feature.refresh(browsing: config.browseKey) } }
+                // Each widget refreshes on its own interval; restarts when its settings or its cluster change.
+                .task(id: "\(config.browseKey.hashValue)|\(config.refreshInterval)|\(contextName(feature) ?? "")") {
                     while !Task.isCancelled {
                         await feature.refresh(browsing: config.browseKey)
                         try? await Task.sleep(for: DashResources.pollInterval(.seconds(config.refreshInterval)))
@@ -104,7 +104,7 @@ struct PodsWidgetView: View {
 
     @ViewBuilder
     private func content(_ feature: PodsFeature) -> some View {
-        let browse = feature.browsing[config.browseKey]
+        let browse = feature.browse(config.browseKey)
         let pods = browse?.pods ?? []
         let visible = visiblePods
         if config.context == nil, feature.kubernetes?.isConnected != true {

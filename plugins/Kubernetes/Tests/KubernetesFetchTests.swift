@@ -175,8 +175,8 @@ struct KubernetesFetchTests {
         // The user's command runs at once; scaling remembers the count before, for Undo.
         #expect(try await dash.runTool("k8s_scale", ["name": "web", "replicas": 5]) == ["replicas": 5])
         let scaled = try #require(dash.actionQueue.records.first)
-        #expect(scaled.action == "kubernetes.deployment.scale" && scaled.summary == "Scale deployment team-a/web to 5")
-        #expect(scaled.undo == ActionUndo(action: "kubernetes.deployment.scale", input: ["name": "web", "namespace": nil, "replicas": 3]))
+        #expect(scaled.action == "kubernetes.deployment.scale" && scaled.summary == "Scale deployment team-a/web to 5 on ctx")
+        #expect(scaled.undo == ActionUndo(action: "kubernetes.deployment.scale", input: ["context": "ctx", "name": "web", "namespace": "team-a", "replicas": 3]))
         #expect(StubProtocol.requests(stub).last?.httpMethod == "PATCH")
         await #expect(throws: ToolError.self) { try await dash.runTool("k8s_rollout_restart", ["name": "../web"]) }
 

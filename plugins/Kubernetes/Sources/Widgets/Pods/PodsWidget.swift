@@ -106,7 +106,7 @@ struct PodsWidget: DashboardWidget {
 
     static func snapshot(config: Config, context: WidgetContext) async -> JSONValue {
         guard let feature = context.host.ext(PodsFeature.self) else { return .null }
-        let browse = feature.browsing[config.browseKey]
+        let browse = feature.browse(config.browseKey)
         let pods = (browse?.pods ?? []).filter { config.query.matches($0, warnings: browse?.warnings[$0.id] ?? []) }
         return ["explanation": """
                     Pods of one namespace (or all, "*") of a kubeconfig context, after the widget's filters. status is what \
@@ -115,7 +115,7 @@ struct PodsWidget: DashboardWidget {
                     crashing); warnings are recent Warning event reasons (BackOff, Unhealthy, FailedScheduling…). A healthy \
                     pod is Running with all containers ready; Completed pods (jobs) finished successfully.
                     """,
-                "context": config.context.map(JSONValue.string) ?? feature.snapshot["context"] ?? .null,
+                "context": (browse?.context ?? config.context).map(JSONValue.string) ?? .null,
                 "namespace": .string(config.namespace ?? feature.defaultNamespace(context: config.context)),
                 "filters": .array(config.activeFilters.map { .string($0) }),
                 "lastSync": browse?.lastSync.map { .string($0.formatted(.iso8601)) } ?? .null,
