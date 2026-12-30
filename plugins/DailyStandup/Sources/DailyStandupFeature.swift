@@ -12,6 +12,12 @@ import SwiftUI
 @MainActor
 @Observable
 final class DailyStandupFeature: DashExtension {
+    /// How the report's note is remembered: its `dash://note/…` address (Dash with notes in its
+    /// database), or its file's path (an older Dash, notes still in a folder).
+    nonisolated static func notePath(for url: URL) -> String {
+        url.isFileURL ? url.path : url.absoluteString
+    }
+
     let id = "daily-standup"
     let name = "Daily Standup"
     let systemImage = "person.3.sequence"
@@ -420,7 +426,7 @@ final class DailyStandupFeature: DashExtension {
         record?.reportedAt = .now
         for blocker in report.blockers { remember(blocker.task, owner: blocker.owner) }
         if let url = try? host.createNote(title: "Standup \(StandupDayKey.key(started))", markdown: Self.markdown(report, update: record?.update, day: started), folder: "Standups") {
-            record?.notePath = url.path
+            record?.notePath = Self.notePath(for: url)
         }
         try? storage?.save()
         revision += 1

@@ -149,3 +149,18 @@ struct DailyStandupTests {
         #expect(host.testDashii.calls.last?.system.contains("Lines carry each speaker's name") == true)
     }
 }
+
+/// The report's note: Dash answers `dash://note/<id>/<Title>.md` once notes are in its
+/// database, a file URL before. Either is kept as given and opened as what it is.
+@MainActor
+struct StandupNoteLinkTests {
+    @Test func aNoteAddressIsKeptAndOpenedAsGiven() {
+        let address = URL(string: "dash://note/0b6f/Standup%202026-12-24.md")!
+        #expect(DailyStandupFeature.notePath(for: address) == "dash://note/0b6f/Standup%202026-12-24.md")
+        #expect(ReportView.noteURL("dash://note/0b6f/Standup%202026-12-24.md") == address)
+        let file = URL(fileURLWithPath: "/tmp/Standups/Standup 2026-12-24.md")
+        #expect(DailyStandupFeature.notePath(for: file) == "/tmp/Standups/Standup 2026-12-24.md")
+        #expect(ReportView.noteURL("/tmp/Standups/Standup 2026-12-24.md") == file)
+        #expect(ReportView.noteURL("") == nil)
+    }
+}

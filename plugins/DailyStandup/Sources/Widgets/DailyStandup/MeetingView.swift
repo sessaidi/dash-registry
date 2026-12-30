@@ -66,6 +66,13 @@ struct ReportView: View {
     let report: MeetingReport
     let notePath: String
 
+    /// What "Open Note" opens: a `dash://note/…` address as it is (Dash shows the note), a path
+    /// as its file.
+    static func noteURL(_ notePath: String) -> URL? {
+        guard !notePath.isEmpty else { return nil }
+        return notePath.hasPrefix("/") ? URL(fileURLWithPath: notePath) : URL(string: notePath)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(report.summary).font(.callout)
@@ -84,7 +91,7 @@ struct ReportView: View {
             if !report.notHeard.isEmpty { Text("Didn't speak: \(report.notHeard.joined(separator: ", "))").font(.caption).foregroundStyle(.secondary) }
             if !report.namesFromCaptions { Text("Speakers attributed from the conversation (Zoom captions were off).").font(.caption2).foregroundStyle(.tertiary) }
             if !notePath.isEmpty {
-                Button("Open Note") { NSWorkspace.shared.open(URL(fileURLWithPath: notePath)) }.buttonStyle(.link)
+                Button("Open Note") { if let url = Self.noteURL(notePath) { NSWorkspace.shared.open(url) } }.buttonStyle(.link)
             }
         }
     }
