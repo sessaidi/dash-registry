@@ -54,7 +54,7 @@ extension AWSIntegration {
                 Any read-only AWS API call, signed with SigV4, when no other AWS fetcher fits. Give the full https URL on *.amazonaws.com \
                 (the service and region come from the host). Query APIs: POST form body "Action=DescribeInstances&Version=2016-11-15". \
                 JSON APIs: content_type application/x-amz-json-1.1 plus target, e.g. "Logs_20140328.DescribeLogGroups". \
-                Only Describe/List/Get-style actions (and GET requests) run; anything that changes AWS is refused.
+                Only Describe/List/Get-style actions (and GET requests) run; anything that changes AWS, or returns a secret value (GetSecretValue, GetParameter, session tokens…), is refused.
                 """,
                         properties: [
                             "method": JSONSchema.string("HTTP method (default POST).", enum: ["GET", "POST"]),
@@ -97,9 +97,10 @@ extension AWSIntegration {
         let data = request.httpMethod == "GET"
             ? Data(try await client.text(url, headers: request.allHTTPHeaderFields ?? [:]).utf8)
             : try await client.query(url, data: request.httpBody ?? Data(), headers: request.allHTTPHeaderFields ?? [:])
-        let text = String(decoding: data, as: UTF8.self)
-        return text.count > Self.maxToolCharacters
-            ? .string(String(text.prefix(Self.maxToolCharacters)) + "\n[truncated]") : ((try? JSONValue.parse(data)) ?? .string(text))
+        // Cleaned before it's cut: in cut JSON, a value can't be told secret by its name.
+        let json = (try? JSONValue.parse(data)).map { Sanitizer.clean($0) }
+        let text = json?.jsonString() ?? String(decoding: data, as: UTF8.self)
+        return text.count > Self.maxToolCharacters ? .string(String(text.prefix(Self.maxToolCharacters)) + "\n[truncated]") : json ?? .string(text)
     }
 
     /// A JSON-protocol call (`X-Amz-Target`) to a service in the integration's region.

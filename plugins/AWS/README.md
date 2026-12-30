@@ -9,8 +9,8 @@ any read-only API answer in Dash, and Dashii reads them from there. Nothing here
 | | |
 |---|---|
 | Plugin id | `aws` |
-| Version | 1.9.0 |
-| Minimum DashKit | 2.8.0 |
+| Version | 1.9.1 |
+| Minimum DashKit | 2.9.0 |
 | Layer | integration (provides `aws`) |
 | Requires | nothing |
 
@@ -60,7 +60,7 @@ Answers to queries are kept for a day.
 | `aws.logs` | `aws_logs` | A group's events, newest first (`filter`, `minutes`, `limit`) | 5 min |
 | `aws.lambda_functions` | `aws_lambda_functions` | Lambda functions | 15 min |
 | `aws.eks_clusters` | `aws_eks_clusters` | EKS clusters, each described | 1 hour |
-| `aws.api` | `aws_api_read` | Any call on `https://*.amazonaws.com`: GET, or a Describe/List/Get-style action | 5 min |
+| `aws.api` | `aws_api_read` | Any call on `https://*.amazonaws.com`: Describe/List/Get-style actions and REST GETs; never secret values (`GetSecretValue`, `GetParameter`, session tokens…) | 5 min |
 
 `aws.api` takes a method (GET or POST), a URL, a body, a content type and an `X-Amz-Target` for
 JSON-protocol services; the service and region come from the host name. Actions that change AWS
@@ -96,6 +96,6 @@ TEST=1 scripts/build-plugins.sh AWS   # generate the project, run AWSPluginTests
 scripts/build-plugins.sh AWS          # build and zip without the tests
 ```
 
-The script writes `dist/aws-1.9.0.dashplugin.zip` and regenerates `registry.json`. To try a
+The script writes `dist/aws-1.9.1.dashplugin.zip` and regenerates `registry.json`. To try a
 build in a running Dash, copy `build/AWS/Build/Products/Release/AWSPlugin.dashplugin` into
 `~/Library/Application Support/Dash/Plugins`.

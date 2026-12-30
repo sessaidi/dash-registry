@@ -127,7 +127,7 @@ extension AWSPluginTests {
             #expect(aws.id == "aws")
             #expect(aws.name == "AWS")
             #expect(aws.layer == .integration)
-            #expect(aws.metadata.version == "1.9.0" && aws.metadata.minimumDashKit == "2.8.0")
+            #expect(aws.metadata.version == "1.9.1" && aws.metadata.minimumDashKit == "2.9.0")
             #expect(aws.metadata.category == .cloud)
             #expect(aws.secretKeys.isEmpty && aws.secrets?.extensionID == nil)
             #expect(aws.tools.map(\.name) == ["aws_whoami", "aws_log_groups", "aws_logs", "aws_lambda_functions", "aws_eks_clusters", "aws_api_read"])
@@ -250,6 +250,52 @@ extension AWSPluginTests {
             #expect(aws.tools.allSatisfy { !$0.requiresApproval })
             #expect(throws: Never.self) {
                 try AWSIntegration.requireReadOnly(method: "POST", url: URL(string: "https://ec2.amazonaws.com/?Action=DescribeInstances")!, body: nil, target: nil)
+            }
+        }
+
+        struct Call: Sendable {
+            var method = "GET"
+            var url: String
+            var body: String?
+            var target: String?
+        }
+
+        nonisolated static let refused: [Call] = [
+            Call(url: "https://ec2.eu-west-1.amazonaws.com/?Action=TerminateInstances&InstanceId.1=i-1&Version=2016-11-15"),
+            Call(url: "https://ec2.eu-west-1.amazonaws.com/?%41ction=TerminateInstances"),
+            Call(url: "https://ec2.eu-west-1.amazonaws.com/?Action=DescribeInstances&Action=TerminateInstances"),
+            // The service reads one of them; the other is only there to be believed.
+            Call(method: "POST", url: "https://ec2.eu-west-1.amazonaws.com/", body: "Action=TerminateInstances", target: "X.DescribeInstances"),
+            Call(method: "POST", url: "https://ec2.eu-west-1.amazonaws.com/?Action=DescribeInstances", body: "Action=TerminateInstances"),
+            Call(method: "POST", url: "https://lambda.eu-west-1.amazonaws.com/2015-03-31/functions/billing/invocations", body: "{}", target: "X.GetFunction"),
+            Call(method: "POST", url: "https://acme.s3.eu-west-1.amazonaws.com/?delete", body: "<Delete/>", target: "X.GetObject"),
+            Call(method: "POST", url: "https://ec2.eu-west-1.amazonaws.com/", body: "Action=Getaway"),
+            Call(url: "https://abc123.execute-api.eu-west-1.amazonaws.com/prod/users"),
+            Call(method: "DELETE", url: "https://eks.eu-west-1.amazonaws.com/clusters/acme"),
+            // Reads, but of secrets.
+            Call(method: "POST", url: "https://ssm.eu-west-1.amazonaws.com/", body: "{}", target: "AmazonSSM.GetParametersByPath"),
+            Call(method: "POST", url: "https://secretsmanager.eu-west-1.amazonaws.com/", body: "{}", target: "secretsmanager.BatchGetSecretValue"),
+            Call(url: "https://sts.amazonaws.com/?Action=GetSessionToken&Version=2011-06-15"),
+            Call(url: "https://portal.sso.eu-west-1.amazonaws.com/federation/credentials?role_name=x"),
+            Call(url: "https://apigateway.eu-west-1.amazonaws.com/apikeys?includeValues=true"),
+        ]
+
+        @Test(arguments: refused)
+        func apiOnlyReadsWhatIsNotSecret(_ call: Call) throws {
+            #expect(throws: ToolError.self) {
+                try AWSIntegration.requireReadOnly(method: call.method, url: try #require(URL(string: call.url)), body: call.body, target: call.target)
+            }
+        }
+
+        @Test func apiStillReads() throws {
+            for call in [
+                Call(url: "https://lambda.eu-west-1.amazonaws.com/2015-03-31/functions?MaxItems=50"), Call(url: "https://eks.eu-west-1.amazonaws.com/clusters"),
+                Call(url: "https://sts.amazonaws.com/?Action=GetCallerIdentity&Version=2011-06-15"),
+                Call(method: "POST", url: "https://ec2.eu-west-1.amazonaws.com", body: "Action=DescribeInstances&Version=2016-11-15"),
+                Call(method: "POST", url: "https://ssm.eu-west-1.amazonaws.com/", body: "{}", target: "AmazonSSM.DescribeParameters"),
+                Call(method: "POST", url: "https://logs.eu-west-1.amazonaws.com/", body: #"{"filterPattern":"100% done"}"#, target: "Logs_20140328.FilterLogEvents"),
+            ] {
+                try AWSIntegration.requireReadOnly(method: call.method, url: try #require(URL(string: call.url)), body: call.body, target: call.target)
             }
         }
 
