@@ -43,6 +43,8 @@ extension AtlassianIntegration {
         var stored = 0, unchanged = 0
         var pages: [JSONValue] = []
         var keys: [String] = []
+        // Pages found together mostly share a space: each is read once.
+        var spaces: [String: JSONValue] = [:]
         for hit in found["results"]?.array ?? [] {
             guard let id = hit["content"]?["id"]?.string, Self.validPageID(id) else { continue }
             let version = hit["content"]?["version"]?["number"]?.int
@@ -52,9 +54,11 @@ extension AtlassianIntegration {
                 record = existing
                 unchanged += 1
             } else {
-                let page = try await get("/wiki/rest/api/content/\(id)",
-                                         query: [URLQueryItem(name: "expand", value: "body.storage,version,space,metadata.labels")])
-                record = Self.docRecord(page, site: siteURL?.absoluteString ?? "")
+                let page = try await pageContent(id)
+                let spaceID = page["spaceId"]?.string ?? ""
+                let space = if let known = spaces[spaceID] { known } else { try await pageSpace(page) }
+                spaces[spaceID] = space
+                record = Self.docRecord(page, space: space, site: siteURL?.absoluteString ?? "")
                 stored += 1
             }
             record = Self.adding(term: words, repo: repo, to: record, previous: existing)
@@ -67,13 +71,13 @@ extension AtlassianIntegration {
     }
 
     /// A page as stored: its text as Markdown, cut at `docLimit`.
-    static func docRecord(_ page: JSONValue, site: String) -> JSONValue {
+    static func docRecord(_ page: JSONValue, space: JSONValue, site: String) -> JSONValue {
         let markdown = AtlassianFormats.markdown(fromStorage: page["body"]?["storage"]?["value"]?.string ?? "")
         return ["id": page["id"] ?? .null, "title": page["title"] ?? .null,
-                "space": page["space"]?["key"] ?? .null, "space_name": page["space"]?["name"] ?? .null,
-                "version": page["version"]?["number"] ?? .null, "updated": page["version"]?["when"] ?? .null,
+                "space": space["key"] ?? .null, "space_name": space["name"] ?? .null,
+                "version": page["version"]?["number"] ?? .null, "updated": page["version"]?["createdAt"] ?? .null,
                 "url": .string(site + "/wiki" + (page["_links"]?["webui"]?.string ?? "")),
-                "labels": .array((page["metadata"]?["labels"]?["results"]?.array ?? []).compactMap { $0["name"] }),
+                "labels": labels(page),
                 "markdown": .string(String(markdown.prefix(docLimit)))]
     }
 

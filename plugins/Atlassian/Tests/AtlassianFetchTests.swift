@@ -19,7 +19,16 @@ struct AtlassianFetchTests {
     }
 
     nonisolated static let issue = #"{"key":"KAN-12","fields":{"summary":"Fix login","status":{"name":"In Progress"},"issuetype":{"name":"Bug"},"priority":{"name":"High"},"assignee":{"displayName":"Ada"},"reporter":{"displayName":"Bob"},"updated":"2026-11-10T10:00:00.000+0000","labels":["auth"],"description":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Users can't sign in. Set "},{"type":"text","text":"DB_PASSWORD=hunter2secret","marks":[{"type":"code"}]}]},{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"iOS"}]}]},{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"web","marks":[{"type":"strong"}]}]}]}]}]},"subtasks":[{"key":"KAN-13","fields":{"summary":"Test","status":{"name":"To Do"}}}],"issuelinks":[{"type":{"inward":"is blocked by","outward":"blocks"},"inwardIssue":{"key":"CAP-1","fields":{"summary":"Gateway","status":{"name":"Done"}}}}],"comment":{"total":1,"comments":[{"author":{"displayName":"Ada"},"created":"2026-11-10","body":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"On it"}]}]}}]}}}"#
-    nonisolated static let page = #"{"id":"12345","title":"Runbook","space":{"key":"OPS","name":"Ops"},"version":{"number":7,"when":"2026-11-01T10:00:00Z","by":{"displayName":"Ada"}},"_links":{"webui":"/spaces/OPS/pages/12345"},"metadata":{"labels":{"results":[{"name":"oncall"}]}},"ancestors":[{"id":"1","title":"Ops home"}],"body":{"storage":{"value":"<p>Hello &amp; bye. Token ghp_abcdefghijklmnopqrstuvwxyz0123456789</p>"}}}"#
+    nonisolated static let page = #"{"id":"12345","title":"Runbook","spaceId":"70","parentId":"2","parentType":"folder","version":{"number":7,"createdAt":"2026-11-01T10:00:00Z","authorId":"712020:acc-ada"},"_links":{"webui":"/spaces/OPS/pages/12345/Runbook"},"labels":{"results":[{"id":"5","name":"oncall","prefix":"global"}]},"body":{"storage":{"representation":"storage","value":"<p>Hello &amp; bye. Token ghp_abcdefghijklmnopqrstuvwxyz0123456789</p>"}}}"#
+    /// What a page read asks for, as Confluence's v2 API (and Jira, for the author) answers it.
+    nonisolated static let pageRoutes = [
+        "/wiki/api/v2/pages/12345": page,
+        "/wiki/api/v2/spaces/70": #"{"id":"70","key":"OPS","name":"Ops","type":"global"}"#,
+        "/wiki/api/v2/pages/12345/ancestors": #"{"results":[{"id":"1","type":"page"},{"id":"2","type":"folder"}]}"#,
+        "/wiki/api/v2/pages": #"{"results":[{"id":"1","title":"Ops home"}]}"#,
+        "/wiki/api/v2/folders/2": #"{"id":"2","type":"folder","title":"Runbooks"}"#,
+        "/rest/api/3/user": #"{"accountId":"712020:acc-ada","displayName":"Ada"}"#,
+    ]
     nonisolated static let search = #"{"issues":[{"id":"10001","key":"KAN-1","fields":{"summary":"Token ghp_abcdefghijklmnopqrstuvwxyz0123456789 leaked","status":{"id":"1","name":"To Do","statusCategory":{"key":"new"}},"priority":{"name":"High"},"labels":["auth"],"updated":"2026-11-01T10:00:00.000+0000","statuscategorychangedate":"2026-10-30T08:00:00.000+0000","parent":{"key":"KAN-100","fields":{"summary":"Sign-in","status":{"name":"In Progress"},"issuetype":{"name":"Epic"}}},"customfield_10016":3}}]}"#
     nonisolated static let board = #"{"name":"Billing board","columnConfig":{"columns":[{"name":"To Do","statuses":[{"id":"1"}]},{"name":"Done","statuses":[{"id":"3"},{"id":"4"}]}]},"estimation":{"type":"field","field":{"fieldId":"customfield_10016","displayName":"Story point estimate"}}}"#
     nonisolated static let sprints = #"{"values":[{"id":3,"name":"Sprint 3","state":"active","startDate":"2026-11-02T09:00:00.000Z","endDate":"2026-11-16T09:00:00.000Z","goal":"Ship sign-in"}]}"#
@@ -30,19 +39,27 @@ struct AtlassianFetchTests {
         Case(fetcher: "confluence.search", input: ["query": "c++ \"deploy\"", "space": "ENG"],
              routes: ["/wiki/rest/api/search": #"{"results":[{"content":{"id":"9","title":"Deploys"},"resultGlobalContainer":{"title":"Eng"},"excerpt":"how to","url":"/spaces/ENG/pages/9"}]}"#],
              path: "/wiki/rest/api/search") { $0["items"]?[0]?["id"] == "9" && $0["items"]?[0]?["url"]?.string?.hasSuffix("/wiki/spaces/ENG/pages/9") == true },
-        Case(fetcher: "confluence.page", input: ["id": "12345"], routes: ["/wiki/rest/api/content/12345": page],
-             path: "/wiki/rest/api/content/12345") {
-            $0["title"] == "Runbook" && $0["space"]?["name"] == "Ops" && $0["version"] == 7 && $0["labels"] == ["oncall"]
-                && $0["ancestors"]?[0]?["title"] == "Ops home" && $0["markdown"]?.string?.hasPrefix("Hello & bye.") == true
+        Case(fetcher: "confluence.page", input: ["id": "12345"], routes: pageRoutes,
+             path: "/wiki/api/v2/pages/12345") {
+            $0["title"] == "Runbook" && $0["space"] == ["key": "OPS", "name": "Ops"] && $0["version"] == 7 && $0["labels"] == ["oncall"]
+                && $0["updated"] == "2026-11-01T10:00:00Z" && $0["updated_by"] == "Ada"
+                && $0["ancestors"] == [["id": "1", "title": "Ops home"], ["id": "2", "title": "Runbooks"]] && $0["markdown"]?.string?.hasPrefix("Hello & bye.") == true
         },
         Case(fetcher: "confluence.children", input: ["id": "1"],
-             routes: ["/wiki/rest/api/content/1/child/page": #"{"results":[{"id":"2","title":"Restart","_links":{"webui":"/spaces/OPS/pages/2"}}]}"#],
-             path: "/wiki/rest/api/content/1/child/page") { $0["children"]?[0]?["title"] == "Restart" && $0["page_id"] == "1" },
+             routes: ["/wiki/api/v2/pages/1/direct-children": #"{"results":[{"id":"3","title":"Drafts","type":"folder"},{"id":"2","title":"Restart","type":"page"}],"_links":{"next":"/wiki/api/v2/pages/1/direct-children?limit=250&cursor=x"}}"#],
+             path: "/wiki/api/v2/pages/1/direct-children") {
+            $0["children"]?.array?.count == 1 && $0["children"]?[0]?["title"] == "Restart" && $0["page_id"] == "1" && $0["more"] == true
+                && $0["children"]?[0]?["url"]?.string?.hasSuffix(".atlassian.net/wiki/pages/viewpage.action?pageId=2") == true
+        },
         Case(fetcher: "confluence.attachments", input: ["id": "1"],
-             routes: ["/wiki/rest/api/content/1/child/attachment": #"{"results":[{"title":"graph.png","metadata":{"mediaType":"image/png"},"extensions":{"fileSize":2048},"_links":{"download":"/download/attachments/1/graph.png"}}]}"#],
-             path: "/wiki/rest/api/content/1/child/attachment") { $0["attachments"]?[0]?["media_type"] == "image/png" && $0["attachments"]?[0]?["size"] == 2048 },
-        Case(fetcher: "confluence.spaces", input: [:], routes: ["/wiki/rest/api/space": #"{"results":[{"key":"OPS","name":"Operations","type":"global"}]}"#],
-             path: "/wiki/rest/api/space") { $0["spaces"]?[0]?["key"] == "OPS" },
+             routes: ["/wiki/api/v2/pages/1/attachments": #"{"results":[{"id":"att9","title":"graph.png","mediaType":"image/png","fileSize":2048,"version":{"number":1,"createdAt":"2026-11-01T10:00:00Z"},"downloadLink":"/download/attachments/1/graph.png"}]}"#],
+             path: "/wiki/api/v2/pages/1/attachments") {
+            $0["attachments"]?[0]?["media_type"] == "image/png" && $0["attachments"]?[0]?["size"] == 2048 && $0["more"] == false
+                && $0["attachments"]?[0]?["updated"] == "2026-11-01T10:00:00Z"
+                && $0["attachments"]?[0]?["download"]?.string?.hasSuffix("/wiki/download/attachments/1/graph.png") == true
+        },
+        Case(fetcher: "confluence.spaces", input: [:], routes: ["/wiki/api/v2/spaces": #"{"results":[{"key":"OPS","name":"Operations","type":"global"}]}"#],
+             path: "/wiki/api/v2/spaces") { $0["spaces"]?[0]?["key"] == "OPS" },
         Case(fetcher: "jira.my_issues", input: [:], routes: ["/rest/api/3/search/jql": search],
              path: "/rest/api/3/search/jql") { $0["items"]?[0]?["key"] == "KAN-1" && $0["items"]?[0]?["status"] == "To Do" },
         Case(fetcher: "jira.search", input: ["jql": "project = KAN"], routes: ["/rest/api/3/search/jql": search],
@@ -179,11 +196,13 @@ struct AtlassianFetchTests {
 
     @Test func requestsAskForWhatTheReadersShow() async throws {
         defer { sandbox.cleanUp() }
-        serve(["/wiki/rest/api/search": #"{"results":[]}"#, "/rest/api/3/search/jql": #"{"issues":[]}"#, "/wiki/rest/api/content/12345": Self.page])
+        serve(["/wiki/rest/api/search": #"{"results":[]}"#, "/rest/api/3/search/jql": #"{"issues":[]}"#].merging(Self.pageRoutes) { $1 })
         _ = try await fetch("confluence.page", ["id": "12345"])
         let pageURL = try #require(StubURLProtocol.requests(site).first?.request.url)
-        #expect(URLComponents(url: pageURL, resolvingAgainstBaseURL: false)?.queryItems == [URLQueryItem(name: "expand", value: "body.storage,version,space,ancestors,metadata.labels")])
-        #expect(try await run("confluence_get_page", ["id": "12345"])["url"] == .string("https://\(site)/wiki/spaces/OPS/pages/12345"))
+        #expect(URLComponents(url: pageURL, resolvingAgainstBaseURL: false)?.queryItems == [
+            URLQueryItem(name: "body-format", value: "storage"), URLQueryItem(name: "include-labels", value: "true"),
+        ])
+        #expect(try await run("confluence_get_page", ["id": "12345"])["url"] == .string("https://\(site)/wiki/spaces/OPS/pages/12345/Runbook"))
         _ = try await fetch("confluence.search", ["query": "c++ \"deploy\"", "space": "ENG"])
         let url = try #require(StubURLProtocol.requests(site).last?.request.url)
         #expect(url.query()?.contains("c%2B%2B") == true)
@@ -203,6 +222,38 @@ struct AtlassianFetchTests {
         #expect(query(StubURLProtocol.requests(site).last?.request) == ["jql": "project = KAN", "fields": AtlassianIntegration.hitFields, "maxResults": "25"])
         _ = try await fetch("jira.search", ["jql": "project = KAN", "limit": 500])
         #expect(query(StubURLProtocol.requests(site).last?.request)["maxResults"] == "100")
+    }
+
+    /// The page comes back when only its extras can't be read, without inventing them.
+    @Test func aPageIsReadWithoutItsExtras() async throws {
+        defer { sandbox.cleanUp() }
+        serve(["/wiki/api/v2/pages/12345": Self.page])
+        _ = try await fetch("confluence.page", ["id": "12345"])
+        let page = try await run("confluence_get_page", ["id": "12345"])
+        #expect(page["title"] == "Runbook" && page["markdown"]?.string?.hasPrefix("Hello & bye.") == true)
+        #expect(page["space"] == ["key": "OPS", "name": .null] && page["ancestors"] == .null && page["updated_by"] == .null)
+    }
+
+    /// v2 keeps blog posts apart from pages; v1 read both by id.
+    @Test func aBlogPostIsReadByItsID() async throws {
+        defer { sandbox.cleanUp() }
+        serve(["/wiki/api/v2/blogposts/88": #"{"id":"88","title":"Release day","spaceId":"70","version":{"number":1,"createdAt":"2026-11-01T10:00:00Z"},"_links":{"webui":"/spaces/OPS/blog/2026/11/01/88"},"body":{"storage":{"value":"<p>Shipped</p>"}}}"#])
+        _ = try await fetch("confluence.page", ["id": "88"])
+        let post = try await run("confluence_get_page", ["id": "88"])
+        #expect(post["title"] == "Release day" && post["markdown"] == "Shipped" && post["ancestors"] == [])
+        await #expect(throws: HTTPError.self) { _ = try await fetch("confluence.page", ["id": "89"]) }
+    }
+
+    /// Atlassian answers 410 on v1's content endpoints: only the search may still use v1.
+    @Test func onlySearchUsesTheOldConfluenceAPI() async throws {
+        defer { sandbox.cleanUp() }
+        serve(["/wiki/rest/api/search": #"{"results":[{"content":{"id":"12345"}}]}"#].merging(Self.pageRoutes) { $1 })
+        for name in ["confluence.page", "confluence.children", "confluence.attachments", "confluence.spaces"] {
+            _ = try? await fetch(name, ["id": "12345"])
+        }
+        _ = try await fetch("confluence.pages", ["query": "billing"])
+        let old = StubURLProtocol.requests(site).compactMap { $0.request.url?.path() }.filter { $0.hasPrefix("/wiki/rest/") }
+        #expect(old == ["/wiki/rest/api/search"])
     }
 
     @Test func searchesPageUntilTheyHaveTheIssuesAskedFor() async throws {

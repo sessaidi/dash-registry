@@ -51,40 +51,38 @@ extension AtlassianIntegration {
                 fetcher: "confluence.page", reader: "confluence_get_page",
                 summary: "A Confluence page by id (from confluence_search): title, space, version, last update, labels, ancestors (breadcrumb) and the body as Markdown (cut at 60,000 characters).",
                 properties: ["id": pageID], required: ["id"],
-                source: .route(IngestRoute("/wiki/rest/api/content/{id}", query: ["expand": "body.storage,version,space,ancestors,metadata.labels"],
-                                           map: IngestMapper([
-                                               "id": "id", "title": "title",
-                                               "space": .compute { ["key": $0["space"]?["key"] ?? .null, "name": $0["space"]?["name"] ?? .null] },
-                                               "version": "version.number", "updated": "version.when", "updated_by": "version.by.displayName",
-                                               "url": wiki("_links.webui"), "labels": .path("metadata.labels.results[].name", or: []),
-                                               "ancestors": .list("ancestors", IngestMapper(["id": "id", "title": "title"])),
-                                               "markdown": .compute { .string(Self.cut(AtlassianFormats.markdown(fromStorage: $0.string("body.storage.value")))) },
-                                           ])))),
+                source: .load { atlassian, input in try await atlassian.fetchPage(input) }),
             AtlassianResource(
                 fetcher: "confluence.children", reader: "confluence_page_children",
-                summary: "The child pages of a Confluence page (id, title), e.g. to walk a runbook section.",
+                summary: "The child pages of a Confluence page (id, title, link), e.g. to walk a runbook section; `more` when it has over 250.",
                 properties: ["id": JSONSchema.string("Parent page id.")], required: ["id"],
-                source: .route(IngestRoute("/wiki/rest/api/content/{id}/child/page", query: ["limit": "100"], map: IngestMapper([
+                // Folders, whiteboards and databases are listed too: only pages can be read.
+                source: .route(IngestRoute("/wiki/api/v2/pages/{id}/direct-children", query: ["limit": "250"], map: IngestMapper([
                     "page_id": IngestField { _, input in input["id"] },
-                    "children": .list("results", IngestMapper(["id": "id", "title": "title", "url": wiki("_links.webui")])),
+                    "children": .list("results", IngestMapper([
+                        "id": "id", "title": "title", "url": .compute { .string(site + "/wiki/pages/viewpage.action?pageId=" + $0.string("id")) },
+                    ], keep: { item, _ in item["type"]?.string ?? "page" == "page" })),
+                    "more": .exists("_links.next"),
                 ])))),
             AtlassianResource(
                 fetcher: "confluence.attachments", reader: "confluence_page_attachments",
-                summary: "Attachments of a Confluence page: file name, type, size, last update and download link (metadata only, files aren't downloaded).",
+                summary: "Attachments of a Confluence page: file name, type, size, last update and download link (metadata only, files aren't downloaded); `more` when it has over 250.",
                 properties: ["id": pageID], required: ["id"],
-                source: .route(IngestRoute("/wiki/rest/api/content/{id}/child/attachment", query: ["limit": "100", "expand": "version"], map: IngestMapper([
+                source: .route(IngestRoute("/wiki/api/v2/pages/{id}/attachments", query: ["limit": "250"], map: IngestMapper([
                     "page_id": IngestField { _, input in input["id"] },
                     "attachments": .list("results", IngestMapper([
-                        "title": "title", "media_type": "metadata.mediaType|extensions.mediaType", "size": "extensions.fileSize",
-                        "updated": "version.when", "download": wiki("_links.download"),
+                        "title": "title", "media_type": "mediaType", "size": "fileSize",
+                        "updated": "version.createdAt", "download": wiki("downloadLink"),
                     ])),
+                    "more": .exists("_links.next"),
                 ])))),
             AtlassianResource(
                 fetcher: "confluence.spaces", reader: "confluence_spaces",
-                summary: "Confluence spaces (key, name, type), to know where to search.",
+                summary: "Confluence spaces (key, name, type), to know where to search; `more` when there are over 250.",
                 properties: [:],
-                source: .route(IngestRoute("/wiki/rest/api/space", query: ["limit": "250"], map: IngestMapper([
+                source: .route(IngestRoute("/wiki/api/v2/spaces", query: ["limit": "250"], map: IngestMapper([
                     "spaces": .list("results", IngestMapper(["key": "key", "name": "name", "type": "type"])),
+                    "more": .exists("_links.next"),
                 ])))),
             // MARK: Jira
             AtlassianResource(

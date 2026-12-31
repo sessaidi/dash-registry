@@ -7,7 +7,8 @@ import Testing
 @Suite(.serialized)
 struct ConfluenceDocsTests {
     nonisolated static let search = #"{"results":[{"content":{"id":"101","title":"Billing runbook","version":{"number":3}}}]}"#
-    nonisolated static let page = #"{"id":"101","title":"Billing runbook","version":{"number":3,"when":"2026-11-10T10:00:00.000Z"},"space":{"key":"ENG","name":"Engineering"},"metadata":{"labels":{"results":[{"name":"runbook"}]}},"_links":{"webui":"/spaces/ENG/pages/101"},"body":{"storage":{"value":"<h1>Restart</h1><p>See KAN-12. Set DB_PASSWORD=hunter2secret</p>"}}}"#
+    nonisolated static let page = #"{"id":"101","title":"Billing runbook","spaceId":"70","version":{"number":3,"createdAt":"2026-11-10T10:00:00.000Z"},"labels":{"results":[{"name":"runbook"}]},"_links":{"webui":"/spaces/ENG/pages/101"},"body":{"storage":{"value":"<h1>Restart</h1><p>See KAN-12. Set DB_PASSWORD=hunter2secret</p>"}}}"#
+    nonisolated static let space = #"{"id":"70","key":"ENG","name":"Engineering"}"#
 
     private func setUp() -> (Sandbox, AtlassianIntegration, MemorySyncedStore) {
         let sandbox = Sandbox()
@@ -16,7 +17,12 @@ struct ConfluenceDocsTests {
         let mirror = MemorySyncedStore()
         atlassian.mirror = mirror
         StubURLProtocol.reset { request in
-            .init(body: Data((request.url?.path.hasSuffix("/search") == true ? Self.search : Self.page).utf8))
+            switch request.url?.path {
+            case "/wiki/rest/api/search": .init(body: Data(Self.search.utf8))
+            case "/wiki/api/v2/pages/101": .init(body: Data(Self.page.utf8))
+            case "/wiki/api/v2/spaces/70": .init(body: Data(Self.space.utf8))
+            default: .init(status: 410, body: Data("{}".utf8))
+            }
         }
         return (sandbox, atlassian, mirror)
     }
@@ -30,6 +36,7 @@ struct ConfluenceDocsTests {
         let stored = try #require(mirror.record(kind: "confluence.doc", scope: "acme.atlassian.net", key: "101"))
         #expect(stored.value["markdown"]?.string?.contains("Restart") == true)
         #expect(!stored.value.jsonString().contains("hunter2secret"))
+        #expect(stored.value["space"] == "ENG" && stored.value["space_name"] == "Engineering" && stored.value["labels"] == ["runbook"])
         // The same version again: only the search runs, and the new words are remembered.
         let requests = StubURLProtocol.requests.count
         let again = try await fetcher.fetch(["query": "invoices"])

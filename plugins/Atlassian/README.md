@@ -52,10 +52,10 @@ issues and lists are kept until you clear them.
 | Fetcher (`data_fetch`) | Reader (Dashii tool) | What |
 |---|---|---|
 | `confluence.search` | `confluence_search` | Pages matching some words (CQL `siteSearch`), optionally in one space: id, title, space, excerpt, URL |
-| `confluence.page` | `confluence_get_page` | A page by id: title, space, version, labels, breadcrumb, the body as Markdown (cut at 60,000 characters) |
-| `confluence.children` | `confluence_page_children` | A page's child pages |
-| `confluence.attachments` | `confluence_page_attachments` | A page's attachments (metadata only) |
-| `confluence.spaces` | `confluence_spaces` | Spaces |
+| `confluence.page` | `confluence_get_page` | A page (or blog post) by id: title, space, version, who last changed it, labels, breadcrumb, the body as Markdown (cut at 60,000 characters). The space's name, the breadcrumb or the author is null when it can't be read |
+| `confluence.children` | `confluence_page_children` | A page's child pages, up to 250 (`more` says when there are others) |
+| `confluence.attachments` | `confluence_page_attachments` | A page's attachments (metadata only), up to 250 (`more` says when there are others) |
+| `confluence.spaces` | `confluence_spaces` | Spaces, up to 250 (`more` says when there are others) |
 | `jira.my_issues` | `jira_myself_issues` | Up to 50 open issues assigned to you, most recently updated first |
 | `jira.search` | `jira_jql_search` | Issues matching a JQL query (25 by default, up to 200; it pages until it has them) |
 | `jira.issue` | `jira_issue` | An issue by key: fields, description as text, links, subtasks, latest comments, parent (with its type), and since when it's in its status category |
@@ -74,6 +74,9 @@ issues and lists are kept until you clear them.
 `atlassian_cached` searches everything stored by text (pages, issues, searches, boards,
 lists), without going online. DashQL datasets: `confluence` (pages, else search hits), `confluence_docs`
 and `jira_cache` (issues, else search hits), each row with `synced_at` and `stale`.
+
+Confluence is read through its v2 API, except searches, which v2 doesn't have. Atlassian is
+removing the older page addresses, so versions before 1.12.2 can fail with error 410.
 
 Nothing here writes to Jira or Confluence, and no tool needs approval.
 
