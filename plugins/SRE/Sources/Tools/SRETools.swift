@@ -27,7 +27,7 @@ enum SRETools {
 
     static func tools(feature: SREFeature) -> [DashiiTool] {
         [
-            DashiiTool(name: "sre_status", description: "What needs attention now: Datadog monitors not OK and Kubernetes pods not healthy, worst first, plus which sources are connected. No model call.") { [weak feature] _ in
+            DashiiTool(name: "sre_status", description: "What needs attention now: Datadog monitors not OK and Kubernetes pods not healthy, worst first, plus the sources that answered recently and those that didn't (not_checked, with why). `quiet` is true only when everything watched answered and nothing is wrong. No model call.") { [weak feature] _ in
                 guard let feature else { return nil }
                 return await Ops(host: try feature.requireHost()).signals().json
             },

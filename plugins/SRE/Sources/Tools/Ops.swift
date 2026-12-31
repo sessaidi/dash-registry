@@ -1,4 +1,5 @@
 import DashKit
+import DashKitUI
 import Foundation
 
 /// What the SRE reads, through the other extensions only: their DashQL datasets (`monitors`,
@@ -23,7 +24,7 @@ struct Ops {
 
     func read(_ name: String, _ input: JSONValue = [:]) async throws -> Reading { Reading(value: try await call(name, input)) }
 
-    /// A dataset's rows, or nil when no enabled extension offers it.
+    /// A dataset's rows, or nil when no enabled extension offers it (or it can't be read).
     func rows(_ dataset: String) async -> [JSONValue]? {
         guard let source = enabled.flatMap(\.datasets).first(where: { $0.name == dataset }) else { return nil }
         return try? await source.rows(nil)
@@ -31,18 +32,64 @@ struct Ops {
 
     // MARK: Signals
 
-    /// What needs attention now: monitors not OK, pods not healthy.
+    /// What needs attention now: monitors not OK, pods not healthy, and what couldn't be checked.
+    /// What was wrong at the last check still counts when a source stops answering.
     func signals() async -> Signals {
         var signals = Signals()
-        if let monitors = await rows("monitors") {
-            signals.sources.append("datadog")
-            signals.monitors = monitors.compactMap(Signal.monitor).sorted { $0.rank < $1.rank }
-        }
-        if let pods = await rows("pods") {
-            signals.sources.append("kubernetes")
-            signals.pods = pods.compactMap(Signal.pod).sorted { $0.rank < $1.rank }
-        }
+        signals.monitors = await watch(.datadog, dataset: "monitors", into: &signals).compactMap(Signal.monitor).sorted { $0.rank < $1.rank }
+        signals.pods = await watch(.kubernetes, dataset: "pods", into: &signals).compactMap(Signal.pod).sorted { $0.rank < $1.rank }
         return signals
+    }
+
+    /// The source's rows, noting in `signals` whether they can be relied on.
+    private func watch(_ source: Signals.Source, dataset name: String, into signals: inout Signals) async -> [JSONValue] {
+        guard let owner = enabled.first(where: { $0.datasets.contains { $0.name == name } }),
+              let dataset = owner.datasets.first(where: { $0.name == name }) else { return [] }
+        switch coverage(of: source, owner: owner) {
+        case .notWatched: return []
+        case .checked: signals.sources.append(source.rawValue)
+        case .gap(let reason): signals.gaps.append(.init(source: source, reason: reason))
+        }
+        do {
+            let rows = try await dataset.rows(nil)
+            // Old rows from a source that answers are of something no longer watched (a removed
+            // widget's namespace); from one that doesn't, they're what's last known.
+            return signals.sources.contains(source.rawValue) ? rows.filter { $0["stale"]?.bool != true } : rows
+        } catch {
+            signals.sources.removeAll { $0 == source.rawValue }
+            if !signals.gaps.contains(where: { $0.source == source }) { signals.gaps.append(.init(source: source, reason: error.localizedDescription)) }
+            return []
+        }
+    }
+
+    enum Coverage: Equatable {
+        /// Off, or never set up: nobody expects it to be looked at.
+        case notWatched
+        case checked
+        /// Set up, but it can't be said how things are now.
+        case gap(String)
+    }
+
+    /// Whether the integration behind a dataset answered recently. It says so in `exports["watch"]`
+    /// (`set_up`, `current`, `synced_at`, `error`); a version that doesn't is judged by its connection.
+    private func coverage(of source: Signals.Source, owner: any DashExtension) -> Coverage {
+        guard let integration = enabled.first(where: { $0.id == source.rawValue }) as? any Integration else {
+            return owner.requires.contains(source.rawValue) ? .notWatched : .checked
+        }
+        let state = integration.connectionState
+        if state == .notConfigured { return .notWatched }
+        var problem: String?
+        if case .failed(let message) = state { problem = message }
+        guard let watch = integration.exports["watch"] else {
+            if state == .checking { return .gap("still connecting") }
+            // Its connection was only checked when Dash started: it may work again since.
+            return problem.map { .gap("\($0.hasSuffix(".") ? String($0.dropLast()) : $0); update the \(source.name) plugin to see whether it answers now") } ?? .checked
+        }
+        if watch["set_up"] == false { return .notWatched }
+        if watch["current"] == true { return .checked }
+        let since = watch["synced_at"].flatMap { DashDate.parse($0) }.map { "last checked \($0.relative)" }
+        let reason = [since, watch["error"]?.string ?? problem].compactMap { $0 }.joined(separator: ": ")
+        return .gap(reason.isEmpty ? "not checked yet" : reason)
     }
 
     // MARK: Evidence
@@ -68,7 +115,8 @@ struct Ops {
         let signals = await signals()
         for monitor in signals.monitors.prefix(15) { add("datadog monitor \(monitor.id)", "\(monitor.title): \(monitor.detail)", at: monitor.since) }
         for pod in signals.pods.prefix(15) { add("pod \(pod.id)", "\(pod.title): \(pod.detail)", at: pod.since) }
-        if signals.sources.isEmpty { gaps.append("No monitors or pods dataset: turn on Datadog Monitors or Kubernetes Pods.") }
+        for gap in signals.gaps { gaps.append(gap.text + ".") }
+        if signals.sources.isEmpty, signals.gaps.isEmpty { gaps.append("No monitors or pods dataset: turn on Datadog Monitors or Kubernetes Pods.") }
 
         if tool("k8s_events") != nil {
             var input: [String: JSONValue] = ["warningsOnly": true]
@@ -177,19 +225,58 @@ struct Reading: Sendable, Equatable {
 struct Signals: Sendable, Equatable {
     var monitors: [Signal] = []
     var pods: [Signal] = []
-    /// The data that was there to look at.
+    /// The sources that answered recently: only these can be called quiet.
     var sources: [String] = []
+    /// The sources that are set up and didn't.
+    var gaps: [Gap] = []
 
-    var isQuiet: Bool { monitors.isEmpty && pods.isEmpty }
+    enum Source: String, Sendable, CaseIterable {
+        case datadog, kubernetes
+        var name: String { self == .datadog ? "Datadog" : "Kubernetes" }
+        /// What's said when it answered and nothing is wrong.
+        var quiet: String { self == .datadog ? "nothing alerting" : "every pod healthy" }
+    }
+
+    struct Gap: Sendable, Equatable {
+        let source: Source
+        let reason: String
+        /// "Couldn't check Kubernetes (last checked 2 hours ago: …)", without a final period.
+        var text: String { "Couldn't check \(source.name) (\(reason.hasSuffix(".") ? String(reason.dropLast()) : reason))" }
+    }
+
+    /// Something is known to be wrong.
+    var needsAttention: Bool { !monitors.isEmpty || !pods.isEmpty }
+    /// Nothing is wrong, as far as everything watched just said. False when a source didn't answer
+    /// or nothing is watched: an empty list alone proves nothing.
+    var isQuiet: Bool { !needsAttention && gaps.isEmpty && !sources.isEmpty }
+
+    /// What can be said when no signal is known: what's quiet, what couldn't be checked, and
+    /// what isn't watched.
+    var quietText: String {
+        guard !sources.isEmpty || !gaps.isEmpty else { return "Nothing is watched: turn on and connect Datadog Monitors or Kubernetes Pods." }
+        let watched = Source.allCases.filter { sources.contains($0.rawValue) }
+        let quiet = watched.map(\.quiet).joined(separator: " and ")
+        let unwatched = Source.allCases.filter { source in !watched.contains(source) && !gaps.contains { $0.source == source } }
+        var parts = gaps.map(\.text)
+        if !quiet.isEmpty { parts.append(quiet.prefix(1).uppercased() + quiet.dropFirst()) }
+        parts += unwatched.map { "\($0.name) isn't watched" }
+        return parts.map { $0 + "." }.joined(separator: " ")
+    }
+
+    /// What one source's empty list means.
+    func emptyText(_ source: Source) -> String {
+        if let gap = gaps.first(where: { $0.source == source }) { return gap.text }
+        return sources.contains(source.rawValue) ? source.quiet.prefix(1).uppercased() + source.quiet.dropFirst() : "\(source.name) not watched"
+    }
 
     var json: JSONValue {
         ["monitors": .array(monitors.map(\.json)), "unhealthy_pods": .array(pods.map(\.json)), "sources": .array(sources.map(JSONValue.string)),
-         "quiet": .bool(isQuiet)]
+         "not_checked": .array(gaps.map { ["source": .string($0.source.rawValue), "reason": .string($0.reason)] }), "quiet": .bool(isQuiet)]
     }
 
-    /// One line per signal, for an agent's prompt.
+    /// One line per signal, then per source that couldn't be checked, for an agent's prompt.
     var text: String {
-        (monitors + pods).map { "- \($0.title): \($0.detail)" }.joined(separator: "\n")
+        ((monitors + pods).map { "- \($0.title): \($0.detail)" } + gaps.map { "- \($0.text)" }).joined(separator: "\n")
     }
 }
 

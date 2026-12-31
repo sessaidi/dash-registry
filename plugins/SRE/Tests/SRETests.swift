@@ -1,5 +1,6 @@
 import DashKit
 import DashKitTesting
+import DashKitUI
 import Foundation
 import Testing
 
@@ -57,6 +58,128 @@ final class FakeOps: DashExtension {
                 return "should not be called"
             },
         ]
+    }
+}
+
+/// Stands in for the integration behind a dataset: its connection, and when it last read.
+@MainActor
+final class FakeIntegration: Integration {
+    let id: String
+    let name = "Fake"
+    let systemImage = "link"
+    let metadata = ExtensionMetadata(version: "1.0.0", summary: "Test.")
+    var connection: IntegrationConnection?
+    var connectionState: ConnectionState = .connected(nil)
+    var isConnected: Bool { if case .connected = connectionState { true } else { false } }
+    /// nil: a version that doesn't say.
+    var watch: JSONValue?
+    var exports: JSONValue { watch.map { ["watch": $0] } ?? [:] }
+
+    init(_ id: String) { self.id = id }
+
+    /// The integration says itself whether that's recent enough.
+    func read(minutesAgo: Double?, current: Bool = false, error: String? = nil) {
+        watch = ["current": .bool(current), "synced_at": minutesAgo.map { .string(Date.now.addingTimeInterval(-$0 * 60).ISO8601Format()) } ?? .null,
+                 "error": error.map(JSONValue.string) ?? .null]
+    }
+}
+
+/// "All clear" is only said of what answered: a source that's off, never set up, failing or
+/// silent for too long has an empty list too.
+@MainActor
+@Suite(.serialized)
+struct SilentSourceTests {
+    let sre = SREFeature(), ops = FakeOps(), datadog = FakeIntegration("datadog"), kubernetes = FakeIntegration("kubernetes")
+    let host: TestHost
+
+    init() throws {
+        host = try TestHost([sre, ops, datadog, kubernetes])
+        host.start([sre, ops, datadog, kubernetes])
+        datadog.read(minutesAgo: 1, current: true)
+        kubernetes.read(minutesAgo: 1, current: true)
+    }
+
+    func snapshot(criticalOnly: Bool = false) async throws -> StatusSnapshot {
+        try await StatusProvider(host: host).snapshot(for: .init(criticalOnly: criticalOnly))
+    }
+
+    @Test func everythingThatAnsweredIsAllClear() async throws {
+        let status = try await snapshot()
+        #expect(status.level == .ok && status.title == "All clear" && status.quietNote == "Nothing alerting and every pod healthy.")
+        // One failed read since isn't a gap yet, whatever the connection said when Dash started.
+        kubernetes.read(minutesAgo: 5, current: true, error: "timed out")
+        kubernetes.connectionState = .failed("No route to the cluster.")
+        #expect(try await snapshot().level == .ok)
+    }
+
+    @Test func aSourceThatStoppedAnsweringIsNeverHealthy() async throws {
+        kubernetes.read(minutesAgo: 120, error: "The cluster didn't answer.")
+        let status = try await snapshot()
+        #expect(status.level == .unknown && status.title == "Can't tell" && status.tone == .neutral)
+        #expect(status.quietNote.hasPrefix("Couldn't check Kubernetes (last checked ") && status.quietNote.hasSuffix(": The cluster didn't answer). Nothing alerting."))
+        #expect(!status.quietNote.contains("healthy") && !status.signals.emptyText(.kubernetes).contains("healthy"))
+        let json = try #require(await host.runTool("sre_status"))
+        #expect(json["quiet"] == false && json["sources"] == ["datadog"] && json["not_checked"]?[0]?["source"] == "kubernetes")
+    }
+
+    @Test func neverReadOrDisconnectedIsAGap() async throws {
+        datadog.read(minutesAgo: nil)
+        kubernetes.watch = nil
+        kubernetes.connectionState = .failed("Google needs you to sign in again.")
+        let signals = await Ops(host: host).signals()
+        #expect(signals.gaps == [.init(source: .datadog, reason: "not checked yet"), .init(source: .kubernetes, reason: "Google needs you to sign in again; update the Kubernetes plugin to see whether it answers now")])
+        #expect(signals.sources.isEmpty && !signals.isQuiet)
+        // A version that doesn't say when it read is judged by its connection.
+        kubernetes.connectionState = .connected(nil)
+        #expect(await Ops(host: host).signals().sources == ["kubernetes"])
+        kubernetes.connectionState = .checking
+        #expect(await Ops(host: host).signals().gaps.last?.reason == "still connecting")
+    }
+
+    @Test func aSourceNeverSetUpIsNotCalledQuiet() async throws {
+        datadog.connectionState = .notConfigured
+        let status = try await snapshot()
+        #expect(status.level == .ok && status.quietNote == "Every pod healthy. Datadog isn't watched.")
+        // No kubeconfig: its connection failed, but it says it was never set up.
+        kubernetes.connectionState = .failed("Can't read kubeconfig.")
+        kubernetes.watch = ["set_up": false, "current": false, "synced_at": .null, "error": .null]
+        let none = try await snapshot()
+        #expect(none.level == .unknown && none.title == "Nothing to watch yet" && none.quietNote.hasPrefix("Nothing is watched"))
+    }
+
+    @Test func whatWasWrongStillCountsWhenTheSourceGoesSilent() async throws {
+        ops.pods = [SRETests.crashing]
+        kubernetes.read(minutesAgo: 60)
+        let status = try await snapshot()
+        #expect(status.level == .down && status.countLine == "1 critical · Kubernetes not checked")
+        #expect(status.signals.text.contains("- Couldn't check Kubernetes (last checked "))
+    }
+
+    @Test func oldRowsOfWhatIsNoLongerWatchedDontCount() async throws {
+        ops.pods = [SRETests.crashing.merging(["stale": true])]
+        #expect(try await snapshot().level == .ok)
+        kubernetes.read(minutesAgo: 60)
+        #expect(try await snapshot().level == .down)
+    }
+
+    @Test func hiddenWarningsAreNotAllClear() async throws {
+        ops.monitors = [["id": 2, "name": "latency", "status": "Warn"]]
+        let status = try await snapshot(criticalOnly: true)
+        #expect(status.title == "Nothing critical" && status.quietNote == "1 warning is hidden (this widget shows only what's critical).")
+        let json = await StatusWidget.snapshot(config: .init(criticalOnly: true), context: WidgetContext(widgetID: UUID(), host: host))
+        #expect(json["quiet"] == false && json["hidden_warnings"] == 1)
+    }
+
+    @Test func theAgentsDontCallAnUnknownQuiet() async throws {
+        let oncall = try #require(SREAgents.oncall.precheck), review = try #require(SREAgents.review.precheck)
+        #expect(await review(host) == .skip("Nothing alerting and every pod healthy."))
+        kubernetes.read(minutesAgo: nil, error: "No route to the cluster.")
+        guard case .run(let context) = await oncall(host) else { Issue.record("should look"); return }
+        #expect(context == "- Couldn't check Kubernetes (No route to the cluster)")
+        #expect(await review(host) == .skip("Couldn't check Kubernetes (No route to the cluster). Nothing alerting."))
+        host.testDashii.reply = #"{"summary":"Unclear.","hypotheses":[]}"#
+        let result = try #require(await host.runTool("sre_investigate", ["symptom": "is prod ok?"]))
+        #expect(result["gaps"]?.array?.contains("Couldn't check Kubernetes (No route to the cluster).") == true)
     }
 }
 

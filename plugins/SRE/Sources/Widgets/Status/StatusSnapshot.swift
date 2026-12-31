@@ -15,13 +15,15 @@ struct StatusSnapshot: Sendable, Equatable {
 
     var signals: Signals
     var lastReport: Report?
+    /// Warnings left out by "Only critical".
+    var hidden = 0
 
     enum Level: Sendable { case ok, degraded, down, unknown }
 
     var level: Level {
-        if signals.sources.isEmpty { return .unknown }
         if signals.monitors.contains(where: { $0.level == .critical }) || signals.pods.contains(where: { $0.level == .critical }) { return .down }
-        return signals.isQuiet ? .ok : .degraded
+        if signals.needsAttention { return .degraded }
+        return signals.isQuiet ? .ok : .unknown
     }
 
     static let sample = StatusSnapshot(

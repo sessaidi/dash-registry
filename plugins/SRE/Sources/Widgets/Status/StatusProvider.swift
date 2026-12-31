@@ -8,6 +8,7 @@ struct StatusProvider: WidgetDataProvider {
 
     func snapshot(for config: StatusWidget.Config) async throws -> StatusSnapshot {
         var signals = await Ops(host: host).signals()
+        let all = signals.monitors.count + signals.pods.count
         if config.criticalOnly {
             signals.monitors.removeAll { $0.level != .critical }
             signals.pods.removeAll { $0.level != .critical }
@@ -18,6 +19,6 @@ struct StatusProvider: WidgetDataProvider {
                                   critical: report.severity == .critical,
                                   items: report.findings.sorted { $0.severity > $1.severity })
         }
-        return StatusSnapshot(signals: signals, lastReport: report)
+        return StatusSnapshot(signals: signals, lastReport: report, hidden: all - signals.monitors.count - signals.pods.count)
     }
 }

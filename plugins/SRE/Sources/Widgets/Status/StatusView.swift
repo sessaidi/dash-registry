@@ -108,9 +108,9 @@ struct StatusWideView: View {
             StatusHeadline(snapshot: snapshot, font: .title3.weight(.semibold))
             HStack(alignment: .top, spacing: 16) {
                 SignalLane(title: "Monitors", systemImage: "bell.badge", signals: snapshot.signals.monitors,
-                           empty: snapshot.signals.sources.contains("datadog") ? "Nothing alerting" : "Datadog not watched")
+                           source: .datadog, all: snapshot.signals)
                 SignalLane(title: "Pods", systemImage: "cube.box", signals: snapshot.signals.pods,
-                           empty: snapshot.signals.sources.contains("kubernetes") ? "Every pod healthy" : "Kubernetes not watched")
+                           source: .kubernetes, all: snapshot.signals)
                 if let report = snapshot.lastReport {
                     ReportPanel(report: report, summaryLines: 5, showsFindings: true)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -152,7 +152,7 @@ struct StatusLargeView: View {
                     } else {
                         Text("The on-call SRE hasn't reported yet.").font(.callout).foregroundStyle(.secondary)
                     }
-                    SourcesFooter(sources: snapshot.signals.sources)
+                    SourcesFooter(sources: snapshot.signals.sources, gaps: snapshot.signals.gaps)
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
@@ -183,7 +183,7 @@ private struct StatusQuietNote: View {
     let snapshot: StatusSnapshot
 
     var body: some View {
-        Text(snapshot.level == .unknown ? "Turn on Datadog Monitors or Kubernetes Pods to watch something." : "Nothing alerting, every pod healthy.")
+        Text(snapshot.quietNote)
             .font(.callout).foregroundStyle(.secondary)
     }
 }
@@ -338,7 +338,9 @@ private struct SignalLane: View {
     let title: String
     let systemImage: String
     let signals: [Signal]
-    let empty: String
+    let source: Signals.Source
+    /// Says what an empty lane means.
+    let all: Signals
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -347,7 +349,8 @@ private struct SignalLane: View {
                 if !signals.isEmpty { Badge("\(signals.count)", tone: signals.worstTone) }
             }
             if signals.isEmpty {
-                Label(empty, systemImage: "checkmark.circle").font(.callout).foregroundStyle(.secondary)
+                Label(all.emptyText(source), systemImage: all.sources.contains(source.rawValue) ? "checkmark.circle" : "questionmark.circle")
+                    .font(.callout).foregroundStyle(.secondary)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
@@ -515,12 +518,14 @@ struct ReportSheet: View {
 /// Which extensions the status reads.
 private struct SourcesFooter: View {
     let sources: [String]
+    let gaps: [Signals.Gap]
 
     var body: some View {
-        if !sources.isEmpty {
+        if !sources.isEmpty || !gaps.isEmpty {
             HStack(spacing: 4) {
                 Text("Watching").font(.caption).foregroundStyle(.secondary)
                 ForEach(sources, id: \.self) { Badge($0, tone: .info) }
+                ForEach(gaps, id: \.source) { Badge("\($0.source.rawValue): not checked", tone: .warning).help($0.text) }
             }
         }
     }
@@ -558,23 +563,31 @@ extension StatusSnapshot {
 
     var title: String {
         switch level {
-        case .ok: "All clear"
+        case .ok: hidden > 0 ? "Nothing critical" : "All clear"
         case .degraded: "Degraded"
         case .down: "Something is down"
-        case .unknown: "Nothing to watch yet"
+        case .unknown: signals.gaps.isEmpty ? "Nothing to watch yet" : "Can't tell"
         }
     }
 
-    /// "2 critical · 1 warning", or nil when quiet.
+    /// What's under the title when no signal shows.
+    var quietNote: String {
+        hidden > 0 ? "\(hidden == 1 ? "1 warning is" : "\(hidden) warnings are") hidden (this widget shows only what's critical)."
+            + signals.gaps.map { " \($0.text)." }.joined() : signals.quietText
+    }
+
+    /// "2 critical · 1 warning · Kubernetes not checked", or nil when there's no signal.
     var countLine: String? {
         let critical = allSignals.count { $0.level == .critical }
         let other = allSignals.count - critical
         let parts = [critical > 0 ? "\(critical) critical" : nil, other > 0 ? "\(other) warning" : nil].compactMap { $0 }
+            + (allSignals.isEmpty ? [] : signals.gaps.map { "\($0.source.name) not checked" })
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// What the Ask button sends: the first few signals.
     var question: String {
-        "What's going on? " + allSignals.prefix(5).map { "\($0.title) (\($0.detail))" }.joined(separator: "; ")
+        guard !allSignals.isEmpty else { return "Is prod OK? \(quietNote)" }
+        return "What's going on? " + allSignals.prefix(5).map { "\($0.title) (\($0.detail))" }.joined(separator: "; ")
     }
 }

@@ -36,7 +36,8 @@ struct StatusWidget: DashboardWidget {
 
     static func snapshot(config: Config, context: WidgetContext) async -> JSONValue {
         (try? await StatusProvider(host: context.host).snapshot(for: config)).map { snapshot in
-            snapshot.signals.json.merging(["last_report": snapshot.lastReport.map { .string($0.summary) } ?? .null])
+            snapshot.signals.json.merging(["last_report": snapshot.lastReport.map { .string($0.summary) } ?? .null,
+                                           "hidden_warnings": .number(Double(snapshot.hidden)), "quiet": .bool(snapshot.signals.isQuiet && snapshot.hidden == 0)])
         } ?? .null
     }
 }

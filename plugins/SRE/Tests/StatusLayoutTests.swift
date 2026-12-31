@@ -15,7 +15,8 @@ struct StatusLayoutTests {
     func rendersEachFamily(_ family: WidgetLayout.Family) throws {
         let size = try #require(Self.sizes[family])
         #expect(WidgetLayout.family(for: size) == family)
-        for snapshot in [StatusSnapshot.sample, StatusSnapshot(signals: Signals(sources: ["datadog"]), lastReport: nil)] {
+        for snapshot in [StatusSnapshot.sample, StatusSnapshot(signals: Signals(sources: ["datadog"]), lastReport: nil),
+                         StatusSnapshot(signals: Signals(gaps: [.init(source: .kubernetes, reason: "The cluster didn't answer.")]), lastReport: nil)] {
             let renderer = ImageRenderer(content: StatusView(snapshot: snapshot, family: family, ask: { _ in }).frame(width: size.width, height: size.height))
             #expect(renderer.nsImage != nil)
         }

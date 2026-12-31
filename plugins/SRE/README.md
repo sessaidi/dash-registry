@@ -16,6 +16,11 @@ answers with evidence.
   causes, severity. The lead model reads conclusions, not raw logs.
 - **Wakes up on its own** when a monitor alerts or a pod crash-loops (hook presets in
   Settings › Automation › Hooks), and skips runs while everything is healthy.
+- **Says "All clear" only when it's true:** every source you set up answered recently (in
+  the last ten minutes, longer on a slower schedule) and nothing is wrong. When one didn't, the widget says
+  "Can't tell" and why, and `sre_status` lists it in `not_checked`. A source you never set up
+  is named as not watched. Datadog 1.10.2 and Kubernetes 1.18.2 say when they last answered;
+  older versions are judged by their connection alone.
 - **Read-only.** It proposes mitigations (roll back, scale, restart) and who should act; it
   never changes anything. An incident note is written only when you ask, after you approve.
 

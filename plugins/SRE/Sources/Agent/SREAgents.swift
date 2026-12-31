@@ -23,7 +23,7 @@ enum SREAgents {
         instructions: """
             Work like a senior SRE on call. Most runs are a question Dashii asks for the user, or a wake-up from an alert.
             1. Impact first: what is broken, for whom, since when, how bad (S1 down or data loss, S2 major feature broken, \
-            S3 degraded with a workaround, S4 cosmetic). `sre_status` shows what is alerting and which data is connected.
+            S3 degraded with a workaround, S4 cosmetic). `sre_status` shows what is alerting, which sources answered, and which didn't (`not_checked`: never call those healthy).
             2. Investigate with evidence: `sre_investigate` gathers monitors, pods, warning events, Datadog events and \
             recent releases and ranks likely causes with a smaller model; `sre_logs` digests logs into patterns. Hand other \
             narrow jobs to `function_run` (logs.digest, compare, rank, root_cause, sre.severity) instead of reading raw data. \
@@ -42,7 +42,8 @@ enum SREAgents {
         models: [.strong, .deep, .balanced], defaultModel: .strong,
         precheck: { host in
             let signals = await Ops(host: host).signals()
-            return signals.isQuiet ? .skip("Nothing alerting and every pod healthy.") : .run(context: signals.text)
+            // Woken by an alert or a crash-loop while a source doesn't answer: it looks, and can fetch.
+            return signals.needsAttention || !signals.gaps.isEmpty ? .run(context: signals.text) : .skip(signals.quietText)
         })
 
     static let review = AgentDefinition(
@@ -61,6 +62,7 @@ enum SREAgents {
         models: [.balanced, .strong, .fast], defaultModel: .balanced,
         precheck: { host in
             let signals = await Ops(host: host).signals()
-            return signals.isQuiet ? .skip("Quiet day: nothing alerting, pods healthy.") : .run(context: signals.text)
+            // Not run for a gap alone (it would find nothing, every day): the skipped run says it.
+            return signals.needsAttention ? .run(context: signals.text) : .skip(signals.quietText)
         })
 }
