@@ -128,14 +128,14 @@
       "id": "datadog",
       "name": "Datadog",
       "kind": "integration",
-      "version": "1.10.1",
+      "version": "1.10.2",
       "plugin": {
-        "download": "dist/datadog-1.10.1.dashplugin.zip",
+        "download": "dist/datadog-1.10.2.dashplugin.zip",
         "minimumDashKit": "2.9.0",
         "provides": [
           "datadog"
         ],
-        "sha256": "2e7a159ba1771d5aa37d243213c7f44bd86fb04c87dc32be264f9abcdf155181"
+        "sha256": "957528660d41f1e6dfdd2bf15bc150931c14ac47e77feea720c400d2273b04ac"
       },
       "description": "Your Datadog site, read-only: monitors, metrics, logs, events, incidents, dashboards, SLOs, hosts and services, plus a monitors widget.",
       "icon": "dog",
@@ -258,15 +258,15 @@
       "id": "kubernetes",
       "name": "Kubernetes",
       "kind": "integration",
-      "version": "1.18.1",
+      "version": "1.18.2",
       "plugin": {
-        "download": "dist/kubernetes-1.18.1.dashplugin.zip",
+        "download": "dist/kubernetes-1.18.2.dashplugin.zip",
         "minimumDashKit": "2.9.0",
         "provides": [
           "kubernetes",
           "kubernetes-pods"
         ],
-        "sha256": "b69b87b9099478d9ed5b32e782f37cd9b5a5d6c2ba3da3d41744ff3c8963a81f"
+        "sha256": "22f54f094bcd67d536d56a177ac8dab1aebe478cdb06af8d869e0683ef3aa260"
       },
       "description": "Your kubeconfig's clusters, read in-process, with a Pods widget and crash-loop alerts.",
       "icon": "circle.hexagongrid",
@@ -323,14 +323,14 @@
       "id": "sre",
       "name": "SRE",
       "kind": "feature",
-      "version": "1.3.3",
+      "version": "1.3.4",
       "plugin": {
-        "download": "dist/sre-1.3.3.dashplugin.zip",
+        "download": "dist/sre-1.3.4.dashplugin.zip",
         "minimumDashKit": "2.4.0",
         "provides": [
           "sre"
         ],
-        "sha256": "0c80b16e909a3540b4d04732e73177b3d2b624b3338a9e4aa8b4df0362865b5a"
+        "sha256": "2bd69ed4edeb0f32a4f037045e2f3080e734d5389c033f1c1b658ce64c14dca9"
       },
       "description": "A senior on-call SRE: watches Datadog monitors and Kubernetes pods, investigates with evidence across Datadog, Google Cloud and Kubernetes, hands narrow jobs to smaller models, and reports likely causes and next steps. Read-only.",
       "icon": "stethoscope",
