@@ -19,7 +19,7 @@ struct AgentsExtensionTests {
         #expect(agents.storagePrefix == "agents")
         #expect(agents.databases.flatMap(\.models).map { String(describing: $0) } == ["AgentSession", "AgentMessage", "PullRequestTemplate"])
         #expect(agents.widgets.map(\.kind) == ["agents.sessions", "agents.worktrees"])
-        #expect(agents.tools.map(\.name) == ["agents_list", "agents_start", "agents_open", "agents_send", "agents_read",
+        #expect(agents.tools.map(\.name) == ["agents_list", "agents_start", "agents_open", "agents_send", "agents_read", "agents_ensure_worktree", "agents_impact",
                                              "worktrees_list", "worktrees_for_branch", "worktree_link"])
         #expect(agents.tools.filter(\.requiresApproval).map(\.name) == ["agents_start", "agents_send"])
     }
@@ -35,7 +35,7 @@ struct AgentsExtensionTests {
         #expect(agents.claudePath == "" && agents.model == "" && agents.repoMapText == "")
         #expect(agents.implementPermissionMode == "acceptEdits")
         #expect(agents.allowedToolsText == AgentsExtension.defaultAllowedTools)
-        #expect(agents.codeRoot == "~/Codes")
+        #expect(agents.codeRoot == "~/Code")
     }
 
     @Test func readsAndWritesTheSamePreferenceKeys() {
@@ -129,7 +129,7 @@ struct AgentsExtensionTests {
         let prompt = AgentsExtension.planPrompt(key: "KAN-9", summary: "Add retry", ticket: "{\"key\": \"KAN-9\"}", branch: "kan-9-add-retry", base: "origin/main")
         #expect(prompt.hasPrefix("You are working on Jira ticket KAN-9: Add retry\n\n<ticket>\n{\"key\": \"KAN-9\"}\n</ticket>"))
         #expect(prompt.contains("on branch kan-9-add-retry, created from origin/main. Read the relevant code, then propose"))
-        #expect(prompt.hasSuffix("Don't edit files yet; we'll agree the plan first."))
+        #expect(prompt.contains("Don't edit files yet; we'll agree the plan first.") && prompt.contains("```impact") && prompt.hasSuffix("```"))
         #expect(AgentsExtension.implementPrompt.contains("extreme TDD loop"))
         #expect(AgentsExtension.tddPrompt.contains("Do not push, open pull requests"))
     }

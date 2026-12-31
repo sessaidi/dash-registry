@@ -20,8 +20,12 @@ final class AgentsExtension: DashExtension {
 
     /// Path to the `claude` CLI; empty means Dash's own Claude Code setting, then PATH.
     var claudePath: String { didSet { defaults.set(claudePath, forKey: "agents.claudePath") } }
-    /// Where clones live (`<codeRoot>/<repo>`); worktrees go in `<clone>/.worktrees/<name>`.
+    /// Where clones live (`<codeRoot>/<repo>`).
     var codeRoot: String { didSet { defaults.set(codeRoot, forKey: "agents.codeRoot") } }
+    /// Where new worktrees go (`<root>/<ticket>/<repo>`); empty means Application Support.
+    var worktreeRoot: String { didSet { defaults.set(worktreeRoot, forKey: "agents.worktreeRoot") } }
+    /// Delete a ticket's worktree once its draft PR is opened, when nothing is uncommitted or unpushed.
+    var removeWorktreeAfterPR: Bool { didSet { defaults.set(removeWorktreeAfterPR, forKey: "agents.removeWorktreeAfterPR") } }
     /// "PROJ=/path/to/repo" lines mapping Jira project keys to local clones.
     var repoMapText: String { didSet { defaults.set(repoMapText, forKey: "agents.repoMap") } }
     var implementPermissionMode: String { didSet { defaults.set(implementPermissionMode, forKey: "agents.permissionMode") } }
@@ -65,7 +69,9 @@ final class AgentsExtension: DashExtension {
         self.defaults = defaults
         worktrees = WorktreeStore(defaults: defaults)
         claudePath = defaults.string(forKey: "agents.claudePath") ?? ""
-        codeRoot = defaults.string(forKey: "agents.codeRoot") ?? "~/Codes"
+        codeRoot = defaults.string(forKey: "agents.codeRoot") ?? "~/Code"
+        worktreeRoot = defaults.string(forKey: "agents.worktreeRoot") ?? ""
+        removeWorktreeAfterPR = defaults.object(forKey: "agents.removeWorktreeAfterPR") as? Bool ?? true
         repoMapText = defaults.string(forKey: "agents.repoMap") ?? ""
         implementPermissionMode = defaults.string(forKey: "agents.permissionMode") ?? "acceptEdits"
         allowedToolsText = defaults.string(forKey: "agents.allowedTools") ?? Self.defaultAllowedTools
@@ -167,6 +173,13 @@ final class AgentsExtension: DashExtension {
         You are in a git worktree on branch \(branch), created from \(base). Read the relevant code, then \
         propose an implementation plan as a list of small behaviours, each with the test you will write \
         first for it. Ask me about anything ambiguous. Don't edit files yet; we'll agree the plan first.
+
+        End the plan with the services this ticket changes or needs running to try it, from the gateway \
+        down (common-api-gateway and every service it reaches that is affected), in a block like this, one \
+        "service | owner/repository" per line:
+        ```impact
+        papi | fubotv/papi
+        ```
         """
     }
 
@@ -240,14 +253,71 @@ final class AgentsExtension: DashExtension {
 
     // MARK: Lifecycle
 
-    /// `<clone>/.worktrees/<branch, with / as ->`.
-    static func worktreeURL(repo: URL, branch: String) -> URL {
-        repo.appending(path: ".worktrees").appending(path: branch.replacingOccurrences(of: "/", with: "-"))
+    static let defaultWorktreeRoot = "~/Library/Application Support/Dash/Worktrees"
+
+    /// The worktree root setting, `~` expanded; Application Support when it's blank.
+    var resolvedWorktreeRoot: URL {
+        let trimmed = worktreeRoot.trimmingCharacters(in: .whitespacesAndNewlines)
+        return URL(filePath: ((trimmed.isEmpty ? Self.defaultWorktreeRoot : trimmed) as NSString).expandingTildeInPath)
     }
 
-    /// A local path (absolute or ~), or a repository ("owner/name", git URL) cloned into
-    /// `<codeRoot>/<name>` when it isn't there yet (unless `clone` is off). `.worktrees/` is kept
-    /// out of git status.
+    /// `<root>/<ticket>/<repo folder>`: a ticket's folder can hold one worktree per repository.
+    static func worktreeURL(root: String, key: String, repo: URL) -> URL {
+        URL(filePath: (root as NSString).expandingTildeInPath)
+            .appending(path: key.replacingOccurrences(of: "/", with: "-"))
+            .appending(path: repo.lastPathComponent)
+    }
+
+    /// Removes a worktree that holds nothing else: no uncommitted files, nothing unpushed. The
+    /// branch stays in the repository. Its ticket folder goes when empty (only inside `root`).
+    /// Returns whether it was removed.
+    static func removeFinishedWorktree(at worktree: URL, repo: URL, root: URL) async throws -> Bool {
+        guard FileManager.default.fileExists(atPath: worktree.path) else { return false }
+        guard try await Git.git(["status", "--porcelain"], in: worktree).isEmpty else { return false }
+        // No upstream (never pushed) counts as unpushed.
+        guard let unpushed = try? await Git.git(["rev-list", "--count", "@{upstream}..HEAD"], in: worktree), unpushed == "0" else { return false }
+        try await Git.git(["worktree", "remove", worktree.path], in: repo)
+        let parent = worktree.deletingLastPathComponent()
+        let rootPath = root.standardizedFileURL.path
+        if parent.standardizedFileURL.path.hasPrefix(rootPath + "/"),
+           (try? FileManager.default.contentsOfDirectory(atPath: parent.path))?.isEmpty == true {
+            try? FileManager.default.removeItem(at: parent)
+        }
+        return true
+    }
+
+    /// The services the ticket's plan names (its last `impact` block), checked against Dash
+    /// Knowledge's graph from the gateway down. Empty when no plan has named any yet.
+    func impact(of key: String, gateway: String = "common-api-gateway") async throws -> [Impact.Entry] {
+        let sessions = (try? storage?.fetch(FetchDescriptor<AgentSession>(predicate: #Predicate { $0.issueKey == key }))) ?? []
+        let planned = sessions.flatMap { messages($0.id) }.filter { $0.role == "assistant" }.reversed()
+            .lazy.map { Impact.parseBlock($0.text) }.first { !$0.isEmpty } ?? []
+        guard !planned.isEmpty else { return [] }
+        let serviceMap = host?.extensions.flatMap(\.tools).first { $0.name == "knowledge_service_map" }
+        return await Impact.resolve(plan: planned, start: ImpactedService(name: gateway, repo: gateway)) { name in
+            try? await serviceMap?.run(["name": .string(name)])
+        }
+    }
+
+    /// Makes sure `worktree` exists: a worktree of `branch` (local, else origin's) in `repo`. One
+    /// removed after its PR was opened comes back with the branch's commits.
+    static func ensureWorktree(at worktree: URL, repo: URL, branch: String) async throws {
+        if FileManager.default.fileExists(atPath: worktree.appending(path: ".git").path) { return }
+        _ = try? await Git.git(["worktree", "prune"], in: repo)
+        try FileManager.default.createDirectory(at: worktree.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if (try? await Git.git(["rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"], in: repo)) != nil {
+            try await Git.git(["worktree", "add", worktree.path, branch], in: repo)
+        } else if (try? await Git.git(["rev-parse", "--verify", "--quiet", "refs/remotes/origin/\(branch)"], in: repo)) != nil {
+            try await Git.git(["worktree", "add", "-b", branch, worktree.path, "origin/\(branch)"], in: repo)
+        } else {
+            throw ToolError("The branch \(branch) isn't in \(repo.path) or on origin, so its worktree can't be recreated.")
+        }
+    }
+
+    /// A local path (absolute or ~), or a repository ("owner/name", git URL). A repository is
+    /// looked for at `<codeRoot>/<owner>/<name>`, then at `<codeRoot>/<name>` (clones made before
+    /// the per-owner folders), and cloned into the first when it isn't there (unless `clone` is
+    /// off). `.worktrees/` is kept out of git status.
     static func ensureClone(_ reference: String, codeRoot: String, clone allowed: Bool = true) async throws -> URL {
         let trimmed = reference.trimmingCharacters(in: .whitespaces)
         if trimmed.hasPrefix("/") || trimmed.hasPrefix("~") {
@@ -256,15 +326,23 @@ final class AgentsExtension: DashExtension {
             return url
         }
         let remote = trimmed.contains("://") || trimmed.hasPrefix("git@") ? trimmed : "git@github.com:\(trimmed).git"
-        var name = String(remote.split(whereSeparator: { $0 == "/" || $0 == ":" }).last ?? "")
-        if name.hasSuffix(".git") { name.removeLast(4) }
-        guard !name.isEmpty else { throw ToolError("Can't tell the repository name from \(reference).") }
+        var parts = remote.split(whereSeparator: { $0 == "/" || $0 == ":" }).map(String.init)
+        if let last = parts.last, last.hasSuffix(".git") { parts[parts.count - 1] = String(last.dropLast(4)) }
+        guard let name = parts.last, !name.isEmpty else { throw ToolError("Can't tell the repository name from \(reference).") }
+        let owner = parts.count >= 2 ? parts[parts.count - 2] : ""
         let root = URL(filePath: (codeRoot as NSString).expandingTildeInPath)
-        let clone = root.appending(path: name)
-        if !FileManager.default.fileExists(atPath: clone.appending(path: ".git").path) {
-            guard allowed else { throw ToolError("\(name) isn't cloned in \(codeRoot) yet. Start the agent from the Agents widget (it clones the repository), or clone it there.") }
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            try await Git.git(["clone", remote, clone.path], in: root)
+        let organised = owner.isEmpty || owner.hasSuffix(".") ? root.appending(path: name) : root.appending(path: owner).appending(path: name)
+        func isClone(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.appending(path: ".git").path) }
+        var clone = organised
+        if !isClone(organised) {
+            let flat = root.appending(path: name)
+            if isClone(flat) {
+                clone = flat
+            } else {
+                guard allowed else { throw ToolError("\(owner.isEmpty ? name : "\(owner)/\(name)") isn't cloned in \(codeRoot) yet. Start the agent from the Agents widget (it clones the repository), or clone it there.") }
+                try FileManager.default.createDirectory(at: organised.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try await Git.git(["clone", remote, organised.path], in: organised.deletingLastPathComponent())
+            }
         }
         try excludeWorktrees(clone)
         return clone
@@ -306,7 +384,7 @@ final class AgentsExtension: DashExtension {
 
         let repo = URL(filePath: repoPath)
         let branch = Git.branchName(key: key, summary: summary)
-        let worktree = Self.worktreeURL(repo: repo, branch: branch)
+        let worktree = Self.worktreeURL(root: resolvedWorktreeRoot.path, key: key, repo: repo)
         // Offline, the base is origin as the worktree scan last fetched it.
         if !offline { _ = try? await Git.git(["fetch", "origin", "--prune"], in: repo) }
         let base = await Git.remoteDefaultBranch(repo)
@@ -388,6 +466,9 @@ final class AgentsExtension: DashExtension {
     }
 
     private func launch(_ session: AgentSession) throws -> ClaudeCodeSession {
+        guard FileManager.default.fileExists(atPath: session.worktreePath) else {
+            throw ToolError("The worktree of \(session.issueKey) was removed after its PR was opened. Check out \(session.branch) again to keep working.")
+        }
         var options = options(for: session)
         let issue = session.issueKey
         options.canUseTool = { [weak self] request in
@@ -550,6 +631,12 @@ final class AgentsExtension: DashExtension {
         let url = try await openPull(slug, head: session.branch, draft: draft)
         session.prURL = url
         append(session, role: "info", text: "Opened draft PR \(url)")
+        if removeWorktreeAfterPR {
+            let repo = URL(filePath: session.repoPath)
+            if (try? await Self.removeFinishedWorktree(at: worktree, repo: repo, root: resolvedWorktreeRoot)) == true {
+                append(session, role: "info", text: "Removed the worktree \(session.worktreePath): the branch \(session.branch) is pushed and stays in the repository.")
+            }
+        }
         // The Pull Requests feature picks the new PR up on its next poll.
         host?.emit("agent.pr_opened", from: self, title: "Draft PR opened for \(session.issueKey)", link: url, importance: .notable)
         return url
