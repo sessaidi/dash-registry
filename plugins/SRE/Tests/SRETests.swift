@@ -312,7 +312,7 @@ struct SRETests {
         let sre = SREFeature()
         #expect(sre.verbs.map(\.usage).contains("sre investigate <symptom> [key=value…]"))
         #expect(sre.datasets.map(\.name) == ["signals"])
-        #expect(sre.metadata.version == "1.3.3" && sre.metadata.minimumDashKit == "2.4.0")
+        #expect(sre.metadata.version == "1.3.4" && sre.metadata.minimumDashKit == "2.4.0")
         #expect(Set(sre.verbs.map(\.tool)).isSubset(of: Set(sre.tools.map(\.name))))
     }
 }
