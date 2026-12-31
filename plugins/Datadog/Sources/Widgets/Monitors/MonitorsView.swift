@@ -24,7 +24,8 @@ struct MonitorsView: View {
     var body: some View {
         Group {
             if let feature = host.ext(DatadogMonitorsFeature.self) {
-                content(feature)
+                // Redrawn every minute: what was current stops being so when fetching stops.
+                TimelineView(.periodic(from: .now, by: 60)) { content(feature, now: $0.date) }
                     .onChange(of: settings) { override = nil }
                     .onExitCommand { selected = nil }
                     .reportsSelection(selected.flatMap { id in feature.monitors.first { $0.id == id }.map { $0.queryRow(url: feature.monitorURL($0)) } })
@@ -62,18 +63,29 @@ struct MonitorsView: View {
     }
 
     @ViewBuilder
-    private func content(_ feature: DatadogMonitorsFeature) -> some View {
+    private func content(_ feature: DatadogMonitorsFeature, now: Date) -> some View {
         let filtered = DatadogMonitorsWidget.shown(feature.monitors, config)
         let shown = QueryRows.ordered(filtered, by: queryIDs)
-        if let error = feature.error, feature.monitors.isEmpty {
-            StateView(.failed(message: error))
-        } else if feature.lastUpdated == nil {
+        let verdict = MonitorsVerdict(monitors: feature.monitors.count, shown: shown.count, lastUpdated: feature.lastUpdated,
+                                      isCurrent: feature.isCurrent(at: max(now, .now)), error: feature.error)
+        switch verdict {
+        case .checking:
             StateView(.loading("Checking monitors…"))
-        } else if shown.isEmpty {
-            StateView(.empty(title: "All clear", systemImage: "checkmark.seal", message: config.filter.isEmpty ? "No monitor is alerting." : "Nothing matches “\(config.filter)”."))
-        } else {
-            MonitorsContent(monitors: shown, total: filtered.count, queryText: queryText, selected: $selected,
-                            url: { feature.monitorURL($0) }, open: open(feature))
+        case .unknown(let message):
+            StateView(.failed(title: "Can't tell what's alerting", message: message), action: ("Check Now", { Task { await feature.refresh() } }))
+        case .clear:
+            StateView(.empty(title: "All clear", systemImage: "checkmark.seal", message: "No monitor is alerting."))
+        case .hidden(let count):
+            StateView(.empty(title: "Nothing to show", systemImage: "line.3.horizontal.decrease.circle",
+                             message: "This widget's filters hide \(count == 1 ? "1 monitor that isn't OK" : "\(count) monitors that aren't OK")."))
+        case .list(let outdated):
+            VStack(alignment: .leading, spacing: 6) {
+                if let outdated {
+                    Label(outdated, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange).lineLimit(2).help(outdated)
+                }
+                MonitorsContent(monitors: shown, total: filtered.count, queryText: queryText, selected: $selected,
+                                url: { feature.monitorURL($0) }, open: open(feature))
+            }
         }
     }
 

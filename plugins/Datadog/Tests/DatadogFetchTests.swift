@@ -205,6 +205,101 @@ struct DatadogFetchTests {
         #expect(bare.schedule.status["monitors"]?.error == "Add the API key and the application key first.")
     }
 
+    /// A failed fetch stores nothing, so nothing announces it: the widget must still stop saying "All clear".
+    @Test func aFailedFetchIsNeverAllClear() async throws {
+        serve(["/api/v1/monitor/search": #"{"monitors": []}"#])
+        let feature = DatadogMonitorsFeature()
+        let both = try TestHost([datadog, feature])
+        both.start([datadog, feature])
+        datadog.schedule.stop()
+        defer { feature.stop() }
+        await datadog.schedule.runNow("monitors")
+        func verdict(at now: Date) -> MonitorsVerdict {
+            MonitorsVerdict(monitors: feature.monitors.count, shown: feature.monitors.count, lastUpdated: feature.lastUpdated,
+                            isCurrent: feature.isCurrent(at: now), error: feature.error)
+        }
+        #expect(verdict(at: .now) == .clear && feature.error == nil)
+        #expect(datadog.exports["watch"]?["synced_at"]?.string != nil && datadog.exports["watch"]?["error"] == .null)
+
+        serve([:])
+        await datadog.schedule.runNow("monitors")
+        #expect(feature.error != nil && datadog.exports["watch"]?["error"]?.string == feature.error)
+        // Still recent: one failed fetch changes nothing yet. Ten minutes on, it isn't known any more.
+        #expect(verdict(at: .now) == .clear)
+        guard case .unknown(let message) = verdict(at: .now.addingTimeInterval(11 * 60)) else { Issue.record("should be unknown"); return }
+        let failure = try #require(feature.error)
+        #expect(message.hasPrefix("Last checked ") && message.contains(failure))
+
+        // Turned off: said, instead of an old answer passing for now.
+        serve(["/api/v1/monitor/search": #"{"monitors": []}"#])
+        await datadog.schedule.runNow("monitors")
+        datadog.schedule.set(try #require(datadog.schedule.items.first), on: false)
+        #expect(feature.error == "Background fetching of monitors is off in Settings › Datadog.")
+
+        // Another site: what the first one said is gone.
+        datadog.site = "datadoghq.eu"
+        #expect(feature.monitors.isEmpty && feature.lastUpdated == nil && datadog.exports["watch"]?["synced_at"] == .null)
+    }
+
+    /// Back on a site whose alerts are stored, they show again; none of it is announced as new.
+    @Test func switchingSitesShowsOnlyThatSites() async throws {
+        let other = "other-" + site
+        StubHTTP.serve(stub.replacingOccurrences(of: site, with: other)) { _ in (200, Data(#"{"monitors": []}"#.utf8), [:]) }
+        serve(["/api/v1/monitor/search": #"{"monitors": [{"id": 1, "name": "Latency", "status": "Alert"}]}"#])
+        let feature = DatadogMonitorsFeature()
+        let both = try TestHost([datadog, feature])
+        both.start([datadog, feature])
+        datadog.schedule.stop()
+        defer { feature.stop() }
+        await datadog.schedule.runNow("monitors")
+        #expect(feature.monitors.map(\.name) == ["Latency"])
+        let first = datadog.site
+        datadog.site = other
+        #expect(feature.monitors.isEmpty && feature.lastUpdated == nil && datadog.watch["current"] == false)
+        await datadog.schedule.runNow("monitors")
+        #expect(feature.monitors.isEmpty && feature.lastUpdated != nil && datadog.watch["current"] == true)
+        datadog.site = first
+        #expect(feature.monitors.map(\.name) == ["Latency"] && datadog.watch["current"] == true)
+        // Another key may be another organization's.
+        datadog.setKey("app_key", "another")
+        #expect(feature.monitors.isEmpty && feature.lastUpdated == nil && datadog.watch["current"] == false)
+        await datadog.schedule.runNow("monitors")
+        #expect(feature.monitors.map(\.name) == ["Latency"])
+        #expect(both.activity.events.filter { $0.kind == "datadog.alert" }.isEmpty)
+    }
+
+    /// A list over the size limit is kept cut: its monitors are still alerting.
+    @Test func aHugeOutageIsNotAllClear() async throws {
+        let tags = (0..<60).map { "\"team:a-rather-long-tag-value-number-\($0)\"" }.joined(separator: ",")
+        let monitors = (0..<100).map { "{\"id\": \($0), \"name\": \"Monitor \($0)\", \"status\": \"Alert\", \"tags\": [\(tags)]}" }.joined(separator: ",")
+        serve(["/api/v1/monitor/search": "{\"monitors\": [\(monitors)]}"])
+        let feature = DatadogMonitorsFeature()
+        let both = try TestHost([datadog, feature])
+        both.start([datadog, feature])
+        datadog.schedule.stop()
+        defer { feature.stop() }
+        await datadog.schedule.runNow("monitors")
+        #expect(feature.monitors.count > 20 && feature.monitors.allSatisfy { $0.status == "Alert" })
+    }
+
+    @Test func aSlowerScheduleHasLonger() throws {
+        let item = try #require(datadog.schedule.items.first { $0.id == "monitors" }), now = Date.now
+        func current(_ minutes: Double) -> Bool { datadog.monitorsAreCurrent(readAt: now.addingTimeInterval(-minutes * 60), at: now) }
+        #expect(current(9) && !current(11) && !datadog.monitorsAreCurrent(readAt: nil, at: now))
+        datadog.schedule.set(item, minutes: 30)
+        #expect(current(64) && !current(66))
+    }
+
+    @Test func theWidgetSaysWhatItKnows() {
+        func verdict(_ monitors: Int, shown: Int, last: Date? = .now, current: Bool = true, error: String? = nil) -> MonitorsVerdict {
+            MonitorsVerdict(monitors: monitors, shown: shown, lastUpdated: last, isCurrent: current, error: error)
+        }
+        #expect(verdict(0, shown: 0) == .clear && verdict(3, shown: 0) == .hidden(3) && verdict(3, shown: 2) == .list(outdated: nil))
+        #expect(verdict(0, shown: 0, last: nil) == .checking && verdict(0, shown: 0, last: nil, error: "No route.") == .unknown("No route."))
+        guard case .list(let outdated?) = verdict(3, shown: 3, current: false, error: "No route.") else { Issue.record("should be outdated"); return }
+        #expect(outdated.hasPrefix("Last checked ") && outdated.hasSuffix(" No route."))
+    }
+
     @Test func aRateLimitPausesFetching() async throws {
         StubHTTP.serve(stub) { request in
             request.url?.path() == "/api/v1/validate" ? (200, Data(#"{"valid": true}"#.utf8), [:]) : (429, Data(#"{"errors": ["Rate limit"]}"#.utf8), [:])

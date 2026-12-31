@@ -57,10 +57,13 @@ extension DatadogIntegration {
         Ingestor.readers(ingestResources) { [weak self] in self?.ingestor }
     }
 
-    /// The monitors not OK, as the schedule last fetched them (`datadog.monitors` with no input).
+    /// The monitors not OK, as the schedule last fetched them (`datadog.monitors` with no input);
+    /// nil when there are none stored or they can't be read, which isn't the same as none alerting.
     func storedMonitors() -> (monitors: [DatadogMonitor], syncedAt: Date?)? {
         guard let resource = ingestResources.first(where: { $0.fetcher == "datadog.monitors" }),
-              let stored = try? ingestor.stored(resource, [:]) else { return nil }
-        return ((stored.data.array ?? []).compactMap(DatadogMonitor.init(json:)), stored.freshness.syncedAt)
+              let stored = try? ingestor.stored(resource, [:]),
+              // A list over the size limit is kept as its first items.
+              let monitors = stored.data.array ?? stored.data["items"]?.array else { return nil }
+        return (monitors.compactMap(DatadogMonitor.init(json:)), stored.freshness.syncedAt)
     }
 }

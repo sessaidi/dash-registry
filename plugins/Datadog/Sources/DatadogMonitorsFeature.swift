@@ -20,7 +20,9 @@ final class DatadogMonitorsFeature: DashExtension {
     let requires = ["datadog"]
 
     private(set) var monitors: [DatadogMonitor] = []
-    private(set) var error: String?
+    /// What failed at the last fetch, read from the schedule: a failure stores nothing, so nothing
+    /// announces it.
+    var error: String? { datadog.flatMap { $0.isConnected ? $0.monitorsProblem : nil } }
     private(set) var lastUpdated: Date?
     private(set) var loading = false
     @ObservationIgnored private(set) weak var host: (any ExtensionContext)?
@@ -48,12 +50,17 @@ final class DatadogMonitorsFeature: DashExtension {
     /// Reads the monitors Datadog stored, and announces each that started alerting since the last read.
     func reload() {
         guard let datadog, datadog.isConnected else {
-            error = nil
             monitors = []
+            lastUpdated = nil
             return
         }
-        error = datadog.schedule.status["monitors"]?.error
-        guard let stored = datadog.storedMonitors() else { return }
+        // Nothing stored for this site (another one was set, or the cache was cleared): what was
+        // shown is no longer known.
+        guard let stored = datadog.storedMonitors() else {
+            monitors = []
+            lastUpdated = nil
+            return
+        }
         let current = stored.monitors.sorted { ($0.severity, $0.name) < ($1.severity, $1.name) }
         // A monitor that wasn't alerting at the last read and is now.
         if lastUpdated != nil, stored.syncedAt != lastUpdated, let host {
@@ -75,6 +82,17 @@ final class DatadogMonitorsFeature: DashExtension {
         await datadog.schedule.runNow("monitors")
         reload()
     }
+
+    /// Another site or key: what was shown is the other account's, and what the new one already
+    /// has alerting isn't news.
+    func accountChanged() {
+        monitors = []
+        lastUpdated = nil
+        reload()
+    }
+
+    /// Whether the monitors shown were read recently enough to say what's alerting.
+    func isCurrent(at now: Date = .now) -> Bool { datadog?.monitorsAreCurrent(readAt: lastUpdated, at: now) ?? false }
 
     func monitorURL(_ monitor: DatadogMonitor) -> URL? {
         datadog.map { $0.appURL.appending(path: "monitors/\(monitor.id)") }

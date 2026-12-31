@@ -38,6 +38,7 @@ final class DatadogIntegration: Integration {
         didSet {
             defaults.set(site, forKey: "datadog.site")
             account = nil
+            accountChanged()
             Task { await verify() }
         }
     }
@@ -78,7 +79,7 @@ final class DatadogIntegration: Integration {
     }
 
     var exports: JSONValue {
-        let exports: JSONValue = ["site": .string(site), "app_url": .string(appURL.absoluteString), "account": account.map { .string($0) } ?? .null]
+        let exports: JSONValue = ["site": .string(site), "app_url": .string(appURL.absoluteString), "account": account.map { .string($0) } ?? .null, "watch": watch]
         return databaseExport.map { exports.merging(["database": $0]) } ?? exports
     }
 
@@ -103,6 +104,10 @@ final class DatadogIntegration: Integration {
         secrets?.write(name, value)
         keysVersion += 1
         account = nil
+        // Answers are kept by site, and the new key may be another organization's: its monitors
+        // aren't known until they're fetched again.
+        host?.synced.replace(kind: "datadog.monitors", scope: storeScope, with: [])
+        accountChanged()
         Task { await verify() }
     }
 
@@ -122,6 +127,9 @@ final class DatadogIntegration: Integration {
             lastError = error.localizedDescription
         }
     }
+
+    /// The Monitors feature forgets what the previous site or key showed.
+    private func accountChanged() { host?.ext(DatadogMonitorsFeature.self)?.accountChanged() }
 
     func settingsView() -> AnyView { AnyView(DatadogSettings(integration: self)) }
 

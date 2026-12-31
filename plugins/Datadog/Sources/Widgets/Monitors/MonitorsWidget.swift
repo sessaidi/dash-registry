@@ -53,6 +53,7 @@ struct DatadogMonitorsWidget: DashboardWidget {
     static func snapshot(config: Config, context: WidgetContext) async -> JSONValue {
         guard let feature = context.host.ext(DatadogMonitorsFeature.self) else { return .null }
         return ["monitors": .array(shown(feature.monitors, config).map(\.json)), "error": feature.error.map { .string($0) } ?? .null,
+                "current": .bool(feature.isCurrent()),
                 "updated": feature.lastUpdated.map { .string($0.ISO8601Format()) } ?? .null]
     }
 
