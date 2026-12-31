@@ -59,19 +59,30 @@ final class AWSIntegration: Integration {
     }
 
     var profile: AWSCredentialsProvider.Profile? { profiles.first { $0.name == profileName } }
-    var region: String { regionOverride.isEmpty ? (profile?.region ?? "us-east-1") : regionOverride }
-    var isConnected: Bool { profile != nil && lastError == nil }
+    /// The one typed in Settings, else the profile's.
+    var region: String {
+        let typed = regionOverride.trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.isEmpty ? (profile?.region ?? "us-east-1") : typed
+    }
+    /// Why the region can't be used (nil when it can). It goes into the address signed requests
+    /// are sent to, so it can only be what a region's name is made of.
+    var regionProblem: String? {
+        Self.isRegion(region) ? nil : "“\(region)” isn't an AWS region. It should look like eu-west-1."
+    }
+    nonisolated static func isRegion(_ text: String) -> Bool { text.wholeMatch(of: /[a-z0-9]+(-[a-z0-9]+)*/) != nil }
+    var isConnected: Bool { profile != nil && lastError == nil && regionProblem == nil }
     var connectionState: ConnectionState {
+        if profile != nil, let regionProblem { return .failed(regionProblem) }
         if let lastError { return .failed(lastError) }
         return identity.map { .connected($0) } ?? (profile == nil ? .notConfigured : .checking)
     }
 
     var connection: IntegrationConnection? {
-        guard profile != nil else { return nil }
+        let region = region
+        guard profile != nil, regionProblem == nil, let sts = URL(string: "https://sts.\(region).amazonaws.com") else { return nil }
         let provider = provider
         let profileName = profileName
-        let region = region
-        return IntegrationConnection(baseURL: URL(string: "https://sts.\(region).amazonaws.com")!, hosts: [".amazonaws.com"], sign: { request in
+        return IntegrationConnection(baseURL: sts, hosts: [".amazonaws.com"], sign: { request in
             let scope = SigV4.scope(for: request.url?.host() ?? "", defaultRegion: region)
             let credentials = try await provider.credentials(profile: profileName)
             return SigV4.sign(request, credentials: credentials, service: scope.service, region: scope.region)

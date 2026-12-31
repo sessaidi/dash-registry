@@ -26,6 +26,7 @@ extension AWSIntegration {
     /// ETag, and paused for a minute after a 429. JSON-protocol calls are POSTs and go through `send`.
     var ingestClient: IngestClient {
         get throws {
+            if profile != nil, let regionProblem { throw ToolError(regionProblem) }
             guard let connection else { throw ToolError("Choose an AWS profile in Settings › AWS.") }
             var client = IngestClient(connection: connection, service: Self.service, scope: storeScope, store: host?.synced, source: id)
             client.clock = { [weak self] in self?.now() ?? .now }

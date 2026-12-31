@@ -97,6 +97,7 @@ actor AWSCredentialsProvider {
         guard let account = settings["sso_account_id"], let role = settings["sso_role_name"], let region = settings["sso_region"] else {
             throw ToolError("SSO profile \(profile.name) needs sso_account_id, sso_role_name and sso_region.")
         }
+        guard AWSIntegration.isRegion(region) else { throw ToolError("SSO profile \(profile.name) has an sso_region that isn't a region: “\(region)”.") }
         // The cache file is named after sha1(session name) for sso-session configs, sha1(start URL) otherwise.
         let key = settings["sso_session"] ?? settings["sso_start_url"] ?? ""
         let file = Insecure.SHA1.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()

@@ -65,6 +65,24 @@ extension AWSPluginTests {
             defaults.removePersistentDomain(forName: suite)
         }
 
+        /// A region with a space made an address that doesn't exist, which ended Dash, then again
+        /// at every launch: it's saved.
+        @Test(arguments: ["eu west 1", "eu-west-1/x", "a.example.com#", "eu_west_1", "eu-west-1%20"])
+        func aRegionThatIsntOneIsRefused(_ typed: String) async throws {
+            let (aws, dash) = try await hosted([:])
+            aws.regionOverride = typed
+            #expect(aws.connection == nil && !aws.isConnected && aws.syncBlocked == aws.regionProblem)
+            #expect(aws.connectionState == .failed("“\(typed)” isn't an AWS region. It should look like eu-west-1."))
+            await aws.reload()
+            await #expect(throws: ToolError.self) { _ = try await dash.fetch("aws.log_groups") }
+            // Saved, then read at the next launch.
+            let again = AWSIntegration(defaults: defaults, environment: [:], provider: aws.provider, session: StubURLProtocol.session())
+            await again.reload()
+            #expect(again.connection == nil && again.lastError == again.regionProblem)
+            again.regionOverride = " eu-central-1 "
+            #expect(again.region == "eu-central-1" && again.connection?.baseURL.absoluteString == "https://sts.eu-central-1.amazonaws.com")
+        }
+
         /// A started integration on a temporary ~/.aws (keys, eu-west-1), its identity check done;
         /// the table also answers STS.
         func hosted(_ replies: [String: String]) async throws -> (AWSIntegration, TestHost) {

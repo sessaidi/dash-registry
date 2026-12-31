@@ -19,6 +19,7 @@ extension AWSIntegration {
             if profiles.isEmpty && lastError == nil { return "Reading the AWS profiles…" }
             return lastError ?? "Choose a profile first."
         }
+        if let regionProblem { return regionProblem }
         if let until = IngestRateLimit.pausedUntil(service: Self.service, scope: storeScope, now: now()) {
             return "AWS's rate limit is used up until \(until.formatted(date: .omitted, time: .shortened))."
         }
