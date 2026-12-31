@@ -18,6 +18,14 @@ struct PodsQueryTests {
         await pods.refresh()
         for _ in 0..<200 where pods.lastSync == nil { try await Task.sleep(for: .milliseconds(10)) }
 
+        // What SRE goes by: when the pods of the context in use were read, and what failed since.
+        #expect(k8s.exports["watch"]?["current"] == true && k8s.exports["watch"]?["synced_at"]?.string != nil)
+        StubProtocol.serve("query.test") { _ in (503, Data("{}".utf8)) }
+        await pods.refresh()
+        #expect(k8s.exports["watch"]?["current"] == true)
+        let later = pods.watch(at: .now.addingTimeInterval(11 * 60))
+        #expect(later["current"] == false && later["error"]?.string != nil && later["synced_at"]?.string != nil)
+
         let dataset = try #require(pods.datasets.first { $0.name == "pods" })
         #expect(dataset.fields.contains { $0.name == "namespace" && $0.aliases == ["ns"] })
         let rows = try await dataset.rows(nil)

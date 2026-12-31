@@ -41,14 +41,30 @@ extension PodsFeature {
     /// Every pod Dash has loaded: the configured namespace's, and each Pods widget's view.
     var datasets: [QueryDataset] {
         [QueryDataset(name: "pods", aliases: ["k8s"], summary: "Kubernetes pods Dash has loaded (the Pods widgets' contexts and namespaces), refreshed every 30 seconds.",
-                      fields: PodSummary.queryFields) { [weak self] _ in
+                      fields: PodSummary.queryFields + [
+                          .init("synced_at", "date", "When it was read"), .init("stale", "bool", "Not read recently: it may have changed since"),
+                      ]) { [weak self] _ in
             guard let self else { return [] }
-            var rows: [String: JSONValue] = [:]
-            for pod in pods { rows["\(context ?? "")|\(pod.id)"] = pod.queryRow(context: context) }
-            for browse in browsing.values {
-                for pod in browse.pods { rows["\(browse.context ?? "")|\(pod.id)"] = pod.queryRow(context: browse.context, warnings: browse.warnings[pod.id] ?? []) }
+            var rows: [String: (value: JSONValue, read: Date)] = [:]
+            // A pod can be in several views: the last read counts.
+            func add(_ pod: JSONValue, _ key: String, read: Date?, current: Bool) {
+                let read = read ?? .distantPast
+                if let known = rows[key], known.read > read { return }
+                rows[key] = (pod.merging(["synced_at": .string(read.ISO8601Format()), "stale": .bool(!current)]), read)
             }
-            return rows.sorted { $0.key < $1.key }.map(\.value)
+            // After a switch, the previous context's pods aren't this one's until it answers.
+            if showsPodsInUse {
+                let current = podsAreCurrent()
+                for pod in pods { add(pod.queryRow(context: context), "\(context ?? "")|\(pod.id)", read: lastSync, current: current) }
+            }
+            for (key, browse) in browsing {
+                let current = isCurrent(key)
+                for pod in browse.pods {
+                    add(pod.queryRow(context: browse.context, warnings: browse.warnings[pod.id] ?? []), "\(browse.context ?? "")|\(pod.id)",
+                        read: browse.lastSync, current: current)
+                }
+            }
+            return rows.sorted { $0.key < $1.key }.map(\.value.value)
         }]
     }
 }

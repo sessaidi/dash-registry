@@ -111,6 +111,10 @@ final class KubernetesIntegration: Integration {
     /// Asks Google Cloud to sign in again, in the browser. For the user's click only.
     func signInToGoogle() { NotificationCenter.default.post(name: GoogleSignInNotice.requested, object: nil) }
 
+    /// There's a kubeconfig with a context to use. Without one Kubernetes was never set up, which
+    /// isn't the same as a cluster that doesn't answer.
+    var isSetUp: Bool { config?.contexts.isEmpty == false || (config == nil && FileManager.default.fileExists(atPath: configURL.path(percentEncoded: false))) }
+
     /// Why the context can't be used at all (nil when it can).
     var blockingProblem: String? {
         if let loadError { return loadError }
@@ -189,7 +193,8 @@ final class KubernetesIntegration: Integration {
             "namespace": .string(namespace),
             "server": resolved.map { .string($0.server.absoluteString) } ?? .null,
         ]
-        return databaseExport.map { exports.merging(["database": $0]) } ?? exports
+        let watched = host?.ext(PodsFeature.self).map { exports.merging(["watch": $0.watch()]) } ?? exports
+        return databaseExport.map { watched.merging(["database": $0]) } ?? watched
     }
 
     nonisolated static func readToken(_ path: String) throws -> String {

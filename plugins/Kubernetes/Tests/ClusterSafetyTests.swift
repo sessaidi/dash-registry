@@ -87,6 +87,62 @@ struct ClusterSafetyTests {
         #expect(pods.browse(key)?.pods.map(\.name) == ["prod-0"] && pods.browse(key)?.context == "production")
     }
 
+    /// The dataset SRE and hooks read: the previous cluster's pods aren't the new one's problems.
+    @Test func aSwitchDropsTheOtherClustersPodsFromQueries() async throws {
+        pods.start(host: dash)
+        pods.stop()
+        await pods.refresh()
+        let dataset = try #require(pods.datasets.first)
+        #expect(try await dataset.rows(nil).map { $0["name"] } == ["stag-0"] && pods.watch()["current"] == true)
+        StubProtocol.serve(production) { _ in (503, Data("{}".utf8)) }
+        k8s.selectedContext = "production"
+        await pods.refresh()
+        #expect(try await dataset.rows(nil).isEmpty)
+        #expect(pods.watch()["current"] == false && pods.watch()["synced_at"] == .null && pods.watch()["error"]?.string != nil)
+    }
+
+    /// A widget on another namespace that stops answering is a gap, until it's gone.
+    @Test func aWidgetsClusterThatFailsIsAGap() async throws {
+        pods.start(host: dash)
+        pods.stop()
+        await pods.refresh()
+        let key = PodsFeature.BrowseKey(context: "production", namespace: "team-b", labelSelector: nil, events: false)
+        await pods.refresh(browsing: key)
+        #expect(pods.watch()["current"] == true)
+        let rows = try await #require(pods.datasets.first).rows(nil)
+        #expect(rows.map { $0["stale"] } == [false, false] && rows.allSatisfy { $0["synced_at"]?.string != nil })
+
+        let failing = PodsFeature.BrowseKey(context: "production", namespace: "team-c", labelSelector: nil, events: false)
+        StubProtocol.serve(production) { _ in (503, Data("{}".utf8)) }
+        await pods.refresh(browsing: failing)
+        #expect(pods.watch()["current"] == false && pods.watch()["error"]?.string?.hasPrefix("team-c on production: ") == true)
+        // Its widget went away: it isn't asked for any more. (The pods in use are old by then.)
+        #expect(pods.watch(at: .now.addingTimeInterval(11 * 60))["error"] == .null)
+    }
+
+    @Test func aSlowerWidgetHasLonger() async throws {
+        pods.start(host: dash)
+        pods.stop()
+        #expect(PodsFeature.limit(every: 30) == 600 && PodsFeature.limit(every: 900) == 3600)
+        let key = PodsFeature.BrowseKey(context: nil, namespace: "", labelSelector: nil, events: false)
+        await pods.refresh(browsing: key, every: 900)
+        // A refresh that doesn't say (after a change to a pod) keeps the widget's interval.
+        await pods.refresh(browsing: key)
+        #expect(pods.isCurrent(key, at: .now.addingTimeInterval(50 * 60)) && !pods.isCurrent(key, at: .now.addingTimeInterval(61 * 60)))
+    }
+
+    @Test func withoutAKubeconfigItWasNeverSetUp() throws {
+        let missing = KubernetesIntegration(configURL: URL(filePath: "/nonexistent/kube/config"), defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        #expect(!missing.isSetUp && k8s.isSetUp)
+        let none = PodsFeature(), host = try TestHost([missing, none])
+        none.start(host: host)
+        none.stop()
+        missing.start(host: host)
+        missing.schedule.stop()
+        #expect(missing.exports["watch"]?["set_up"] == false)
+        #expect(try !makeIntegration("apiVersion: v1\nkind: Config\ncontexts: []").isSetUp)
+    }
+
     @Test func secretsNeverReachTheStore() async throws {
         let applied = #"{\"env\":[{\"name\":\"DB_PASSWORD\",\"value\":\"hunter2\"}]}"#
         let pod = #"{"kind":"Pod","metadata":{"name":"web","annotations":{"team":"a","kubectl.kubernetes.io/last-applied-configuration":"\#(applied)"}},"#

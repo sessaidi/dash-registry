@@ -121,7 +121,7 @@ switched to another cluster since.
 ## For feature authors
 
 The connection points at the current context's server and uses a `session` that trusts its CA.
-Auth comes from headers or `sign`. Exports: `contexts`, `currentContext`, `namespace`, `server`.
+Auth comes from headers or `sign`. Exports: `contexts`, `currentContext`, `namespace`, `server`, and with Pods on `watch`: `set_up`, `current` (the pods of the context in use and of each widget on screen were read recently), `synced_at` and `error`. The `pods` dataset has `synced_at` and `stale` on each row.
 
 ## Build & test
 

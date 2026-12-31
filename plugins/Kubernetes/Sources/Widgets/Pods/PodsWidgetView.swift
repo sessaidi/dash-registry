@@ -89,11 +89,11 @@ struct PodsWidgetView: View {
         if let feature {
             content(feature)
                 .environment(\.podSelectedID, selectedID)
-                .sheet(item: $opened) { PodDetailSheet(pod: $0, context: config.context ?? browse?.context, feature: feature, host: host) { await feature.refresh(browsing: config.browseKey) } }
+                .sheet(item: $opened) { PodDetailSheet(pod: $0, context: config.context ?? browse?.context, feature: feature, host: host) { await feature.refresh(browsing: config.browseKey, every: config.refreshInterval) } }
                 // Each widget refreshes on its own interval; restarts when its settings or its cluster change.
                 .task(id: "\(config.browseKey.hashValue)|\(config.refreshInterval)|\(contextName(feature) ?? "")") {
                     while !Task.isCancelled {
-                        await feature.refresh(browsing: config.browseKey)
+                        await feature.refresh(browsing: config.browseKey, every: config.refreshInterval)
                         try? await Task.sleep(for: DashResources.pollInterval(.seconds(config.refreshInterval)))
                     }
                 }

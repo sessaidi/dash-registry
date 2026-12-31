@@ -57,6 +57,9 @@ final class PodsFeature: DashExtension {
     }
 
     private(set) var browsing: [BrowseKey: Browse] = [:]
+    /// When a widget last asked for each, and how often it does: one that stopped asking (removed,
+    /// changed, off screen) isn't watched any more.
+    @ObservationIgnored private var asked: [BrowseKey: (at: Date, every: Int)] = [:]
 
     /// What was fetched for a widget, if it's from the context the widget shows now: after a
     /// switch, one cluster's pods must not appear (or be deleted) under another's name.
@@ -75,7 +78,8 @@ final class PodsFeature: DashExtension {
     }
 
     /// Fetches what a widget shows. Each widget calls this on its own refresh interval.
-    func refresh(browsing key: BrowseKey) async {
+    func refresh(browsing key: BrowseKey, every seconds: Int? = nil) async {
+        asked[key] = (.now, seconds ?? asked[key]?.every ?? 30)
         let context = key.context ?? cluster?.activeContext
         /// The user may have switched while the cluster answered: that answer is another one's.
         func isCurrent() -> Bool { context == key.context ?? self.cluster?.activeContext }
@@ -159,6 +163,46 @@ final class PodsFeature: DashExtension {
         self.context = context
         lastSync = .now
         lastError = nil
+    }
+
+    // MARK: What's known now
+
+    /// Pods read this long ago still say how things are: one or two failed reads aren't a gap yet.
+    static let currentFor: TimeInterval = 10 * 60
+
+    /// How long a widget's pods stay current: `currentFor`, or two of its reads when they're
+    /// further apart (twice its interval while Dash isn't in front).
+    static func limit(every seconds: Int) -> TimeInterval { max(currentFor, Double(seconds) * 4) }
+
+    /// The pods kept in `pods` are those of the context and namespace in use.
+    var showsPodsInUse: Bool { context == cluster?.activeContext && namespace == cluster?.namespace }
+
+    func podsAreCurrent(at now: Date = .now) -> Bool {
+        showsPodsInUse && lastSync.map { now.timeIntervalSince($0) <= Self.currentFor } ?? false
+    }
+
+    /// The same for a widget's.
+    func isCurrent(_ key: BrowseKey, at now: Date = .now) -> Bool {
+        guard let last = browse(key)?.lastSync else { return false }
+        return now.timeIntervalSince(last) <= Self.limit(every: asked[key]?.every ?? 30)
+    }
+
+    /// Whether pods are known now everywhere they're watched (the context and namespace in use,
+    /// and each widget on screen), when the oldest of them was read, and what failed. An empty
+    /// `pods` dataset alone can't tell "every pod healthy" from "the cluster didn't answer".
+    func watch(at now: Date = .now) -> JSONValue {
+        guard let cluster, cluster.isSetUp else { return ["set_up": false, "current": false, "synced_at": .null, "error": .null] }
+        var reads: [(current: Bool, last: Date?, error: String?)] = [(podsAreCurrent(at: now), showsPodsInUse ? lastSync : nil, lastError)]
+        for (key, use) in asked where now.timeIntervalSince(use.at) <= Self.limit(every: use.every) {
+            // Nothing yet, not even an error: the widget just appeared.
+            guard let browse = browse(key), browse.lastSync != nil || browse.error != nil else { continue }
+            let place = (key.namespace == "*" ? "every namespace" : key.namespace.isEmpty ? "its namespace" : key.namespace) + " on \(browse.context ?? "the current context")"
+            reads.append((isCurrent(key, at: now), browse.lastSync, browse.error.map { "\(place): \($0)" }))
+        }
+        let worst = reads.filter { !$0.current }.min { ($0.last ?? .distantPast) < ($1.last ?? .distantPast) }
+        let last = worst.map(\.last) ?? reads.compactMap(\.last).min()
+        return ["set_up": true, "current": .bool(worst == nil), "synced_at": last.map { .string($0.ISO8601Format()) } ?? .null,
+                "error": worst?.error.map(JSONValue.string) ?? .null]
     }
 
     var snapshot: JSONValue {
