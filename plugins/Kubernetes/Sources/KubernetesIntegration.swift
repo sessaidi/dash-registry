@@ -142,18 +142,18 @@ final class KubernetesIntegration: Integration {
         return makeConnection(resolved, session: session)
     }
 
-    /// Sessions for contexts other than the active one, built on demand (widgets browsing another cluster).
-    @ObservationIgnored private var otherSessions: [String: (context: ResolvedContext, session: URLSession)] = [:]
+    /// Contexts other than the active one, resolved on demand (widgets browsing another cluster).
+    @ObservationIgnored private var otherContexts: [String: (context: ResolvedContext, session: URLSession)] = [:]
 
     /// A connection to any kubeconfig context; nil (or a blank name) is the active one.
     /// Doesn't change the context Dash and Claude use.
     func connection(context name: String?) -> IntegrationConnection? {
         guard let name, !name.isEmpty, name != activeContext else { return connection }
-        if let cached = otherSessions[name] { return makeConnection(cached.context, session: cached.session) }
+        if let cached = otherContexts[name] { return makeConnection(cached.context, session: cached.session) }
         guard let config, let context = try? config.resolve(name), context.auth.isSupported,
               context.auth != .gcp || googleAvailable,
-              let session = try? KubeTrust.session(for: context, configuration: sessionConfiguration) else { return nil }
-        otherSessions[name] = (context, session)
+              let session = try? session(for: context) else { return nil }
+        otherContexts[name] = (context, session)
         return makeConnection(context, session: session)
     }
 
@@ -218,12 +218,25 @@ final class KubernetesIntegration: Integration {
         rebuild()
     }
 
+    /// The TLS session of each context used, kept across context changes and kubeconfig reloads.
+    ///
+    /// Never invalidated: a connection handed out before (logs being followed, a request waiting
+    /// for its token or its next try) still holds its session, and a request on an invalidated one
+    /// ends the whole app. One whose context changed in the kubeconfig is only let go of: it keeps
+    /// a few KB, which is nothing next to that.
+    @ObservationIgnored private var sessions: [String: (context: ResolvedContext, session: URLSession)] = [:]
+
+    private func session(for context: ResolvedContext) throws -> URLSession {
+        if let kept = sessions[context.name], kept.context == context { return kept.session }
+        let session = try KubeTrust.session(for: context, configuration: sessionConfiguration)
+        sessions[context.name] = (context, session)
+        return session
+    }
+
     /// Resolves the active context and builds its TLS session.
     func rebuild() {
-        session?.finishTasksAndInvalidate()
         session = nil
-        for other in otherSessions.values { other.session.finishTasksAndInvalidate() }
-        otherSessions = [:]
+        otherContexts = [:]
         resolved = nil
         resolveError = nil
         lastError = nil
@@ -233,7 +246,7 @@ final class KubernetesIntegration: Integration {
         do {
             let context = try config.resolve(activeContext)
             resolved = context
-            if context.auth.isSupported { session = try KubeTrust.session(for: context, configuration: sessionConfiguration) }
+            if context.auth.isSupported { session = try self.session(for: context) }
         } catch {
             resolveError = error.localizedDescription
         }

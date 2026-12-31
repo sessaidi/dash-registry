@@ -131,6 +131,21 @@ struct ClusterSafetyTests {
         #expect(pods.isCurrent(key, at: .now.addingTimeInterval(50 * 60)) && !pods.isCurrent(key, at: .now.addingTimeInterval(61 * 60)))
     }
 
+    /// Logs being followed hold their connection: a request on a session closed by a context change
+    /// or a kubeconfig reload would end the whole app.
+    @Test func aConnectionOutlivesAContextChangeAndAReload() async throws {
+        let followed = try #require(k8s.connection), other = try #require(k8s.connection(context: "production"))
+        k8s.selectedContext = "production"
+        k8s.reload()
+        k8s.selectedContext = "staging"
+        k8s.rebuild()
+        for connection in [followed, other] {
+            #expect(try await connection.get("/api/v1/namespaces/team-a/pods", service: "Kubernetes")["items"]?.array?.count == 1)
+        }
+        // The same context keeps its session, so changing back and forth doesn't pile them up.
+        #expect(k8s.connection?.session === followed.session)
+    }
+
     @Test func withoutAKubeconfigItWasNeverSetUp() throws {
         let missing = KubernetesIntegration(configURL: URL(filePath: "/nonexistent/kube/config"), defaults: UserDefaults(suiteName: UUID().uuidString)!)
         #expect(!missing.isSetUp && k8s.isSetUp)
