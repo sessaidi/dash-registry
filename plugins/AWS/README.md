@@ -9,7 +9,7 @@ any read-only API answer in Dash, and Dashii reads them from there. Nothing here
 | | |
 |---|---|
 | Plugin id | `aws` |
-| Version | 1.9.1 |
+| Version | 1.9.2 |
 | Minimum DashKit | 2.9.0 |
 | Layer | integration (provides `aws`) |
 | Requires | nothing |
@@ -96,6 +96,6 @@ TEST=1 scripts/build-plugins.sh AWS   # generate the project, run AWSPluginTests
 scripts/build-plugins.sh AWS          # build and zip without the tests
 ```
 
-The script writes `dist/aws-1.9.1.dashplugin.zip` and regenerates `registry.json`. To try a
+The script writes `dist/aws-1.9.2.dashplugin.zip` and regenerates `registry.json`. To try a
 build in a running Dash, copy `build/AWS/Build/Products/Release/AWSPlugin.dashplugin` into
 `~/Library/Application Support/Dash/Plugins`.
