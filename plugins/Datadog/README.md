@@ -10,7 +10,7 @@ in the last ten minutes (longer on a slower schedule); after that it says since 
 | | |
 |---|---|
 | Plugin id | `datadog` |
-| Version | 1.10.1 |
+| Version | 1.10.2 |
 | Minimum DashKit | 2.9.0 |
 | Layers | integration (provides `datadog`), feature `datadog-monitors` (requires `datadog`) |
 
